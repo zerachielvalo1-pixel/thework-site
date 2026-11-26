@@ -3756,242 +3756,59 @@ async function renderReleasesPreview() {
   wireReleaseCards(grid);
 }
 
-let aboutReleaseState = { items: [], index: 0, ready: false, scrollFrame: 0 };
-let aboutReleasePromise = null;
+let aboutPhotoRequest;
 
-function aboutReleaseStatus(text) {
-  const status = document.getElementById('aboutReleaseStatus');
-  if (status) status.textContent = text || '';
-}
+function ensureAboutPhotos() {
+  const reel = $('#aboutPhotoReel');
+  if (!reel.hidden || aboutPhotoRequest) return;
+  aboutPhotoRequest = Data.listMemoriam().then(items => {
+    const seen = new Set();
+    const boards = items.filter(item => {
+      if (!item?.photo_url || seen.has(item.photo_url)) return false;
+      seen.add(item.photo_url);
+      return true;
+    }).slice(0, 12).reverse();
+    if (!boards.length) return;
+    const photos = boards.map((board, index) => {
+      const years = (board.term_label || '').match(/\b(\d{4})\s*[-–—]\s*(\d{4})\b/);
+      const period = years ? years[1] + '–' + years[2] : board.term_label || '';
+      const image = imgTag(board.photo_url, [400, 800], '(max-width: 660px) 68vw, 37vw',
+        ' alt="" decoding="async"' + (index > 2 ? ' loading="lazy"' : ''));
+      return '<figure>' + image + '<figcaption><strong>' + esc(board.school_year || '')
+        + '</strong><span>' + esc(period) + '</span></figcaption></figure>';
+    }).join('');
+    const rolling = boards.length > 1;
+    reel.innerHTML = '<div class="about-banner-track"><div class="about-banner-frames">' + photos
+      + '</div>' + (rolling ? '<div class="about-banner-frames" aria-hidden="true">' + photos + '</div>' : '') + '</div>';
+    reel.classList.toggle('is-rolling', rolling);
+    reel.hidden = false;
 
-function aboutReleaseMeta(issue) {
-  return [issue.volume || '', issue.issue_date ? fmtDate(issue.issue_date) : ''].filter(Boolean).join(PUBLIC_META_SEPARATOR);
-}
-
-function aboutReleaseCardHtml(issue, index, clone, slot) {
-  const cover = issue.cover_url
-    ? imgTag(issue.cover_url, [240, 480], '196px', ` alt="${esc(issue.title || 'Release cover')}" loading="lazy" decoding="async"`)
-    : `<span class="about-release-cover-fallback">${esc((issue.title || '?').charAt(0))}</span>`;
-  return `<button class="about-release-card" type="button" role="option" aria-selected="false" data-about-release-index="${index}" data-about-release-clone="${clone || 'real'}" data-about-release-slot="${slot}" aria-label="${esc(issue.title || 'Release')}" tabindex="-1">
-    <span class="about-release-cover">${cover}</span>
-    <span class="about-release-card-title">${esc(issue.title || 'Untitled release')}</span>
-    <span class="about-release-card-meta">${esc(aboutReleaseMeta(issue))}</span>
-  </button>`;
-}
-
-function aboutReleaseRenderCards() {
-  const track = document.getElementById('aboutReleaseTrack');
-  if (!track) return;
-  const items = aboutReleaseState.items;
-  if (!items.length) return;
-  const cards = [
-    { issue: items[items.length - 1], index: items.length - 1, clone: 'leading' },
-    ...items.map((issue, index) => ({ issue, index, clone: 'real' })),
-    { issue: items[0], index: 0, clone: 'trailing' }
-  ];
-  track.innerHTML = cards.map(({ issue, index, clone }, slot) => aboutReleaseCardHtml(issue, index, clone, slot)).join('');
-  track.querySelectorAll('[data-about-release-index]').forEach(card => {
-    card.addEventListener('click', () => {
-      const index = Number(card.dataset.aboutReleaseIndex);
-      const issue = aboutReleaseState.items[index];
-      if (!issue || !issue.id) return;
-      /* Every visible cover is a real release link. Selecting a side preview
-         and opening its reader happen in one click; browsing remains available
-         through drag, swipe, wheel, and the arrow controls. */
-      aboutReleaseSetActive(index);
-      releases = aboutReleaseState.items.slice();
-      openReader(issue.id);
+    const scene = reel.closest('.about-print');
+    const canTilt = matchMedia('(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)');
+    scene.addEventListener('pointermove', event => {
+      if (event.pointerType === 'touch' || !canTilt.matches) return;
+      const bounds = scene.getBoundingClientRect();
+      const x = (event.clientX - bounds.left) / bounds.width - 0.5;
+      const y = (event.clientY - bounds.top) / bounds.height - 0.5;
+      scene.style.setProperty('--about-tilt-y', (x * 5).toFixed(2) + 'deg');
+      scene.style.setProperty('--about-tilt-x', (-y * 6).toFixed(2) + 'deg');
+    }, { passive: true });
+    scene.addEventListener('pointerleave', () => {
+      scene.style.removeProperty('--about-tilt-y');
+      scene.style.removeProperty('--about-tilt-x');
     });
-  });
-}
 
-function aboutReleaseApplyClasses() {
-  const track = document.getElementById('aboutReleaseTrack');
-  if (!track) return;
-  const activeIndex = aboutReleaseState.index;
-  const lastIndex = aboutReleaseState.items.length - 1;
-  track.querySelectorAll('[data-about-release-index]').forEach(card => {
-    const cardIndex = Number(card.dataset.aboutReleaseIndex);
-    const clone = card.dataset.aboutReleaseClone;
-    const active = clone === 'real' && cardIndex === activeIndex;
-    const side = !active && (
-      (clone === 'real' && (cardIndex === activeIndex - 1 || cardIndex === activeIndex + 1)) ||
-      (clone === 'leading' && activeIndex === 0) ||
-      (clone === 'trailing' && activeIndex === lastIndex)
-    );
-    card.classList.toggle('active', active);
-    card.classList.toggle('side', side);
-    card.classList.toggle('remote', !active && !side);
-    card.setAttribute('aria-selected', String(active));
-    card.title = 'Open release reader';
-    card.tabIndex = active ? 0 : -1;
-  });
-}
-
-function aboutReleaseScrollToCard(card, behavior) {
-  const viewport = document.getElementById('aboutReleaseViewport');
-  if (!viewport || !card) return;
-  const left = Math.max(0, card.offsetLeft - (viewport.clientWidth - card.offsetWidth) / 2);
-  viewport.scrollTo({ left, behavior: behavior || 'auto' });
-}
-
-function aboutReleaseSetActive(index, options) {
-  const items = aboutReleaseState.items;
-  if (!items.length) return;
-  const opts = options || {};
-  const next = Math.max(0, Math.min(index, items.length - 1));
-  aboutReleaseState.index = next;
-  const track = document.getElementById('aboutReleaseTrack');
-  const viewport = document.getElementById('aboutReleaseViewport');
-  if (!track) return;
-  aboutReleaseState.index = Math.max(0, Math.min(next, items.length - 1));
-  aboutReleaseApplyClasses();
-  const prev = document.getElementById('aboutReleasePrev');
-  const nextButton = document.getElementById('aboutReleaseNext');
-  if (prev) prev.disabled = aboutReleaseState.index <= 0;
-  if (nextButton) nextButton.disabled = aboutReleaseState.index >= items.length - 1;
-  const caption = document.getElementById('aboutReleaseCaption');
-  if (caption) {
-    const issue = items[aboutReleaseState.index];
-    caption.innerHTML = `<strong>${esc(issue.title || 'Untitled release')}</strong>${aboutReleaseMeta(issue) ? PUBLIC_META_SEPARATOR + esc(aboutReleaseMeta(issue)) : ''}`;
-  }
-  if (!opts.skipScroll) {
-    const activeCard = track.querySelector(`[data-about-release-clone="real"][data-about-release-index="${aboutReleaseState.index}"]`);
-    if (activeCard) aboutReleaseScrollToCard(activeCard, window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
-  }
-}
-
-function aboutReleaseWire() {
-  const viewport = document.getElementById('aboutReleaseViewport');
-  const track = document.getElementById('aboutReleaseTrack');
-  const prev = document.getElementById('aboutReleasePrev');
-  const next = document.getElementById('aboutReleaseNext');
-  if (!viewport || !track || !prev || !next) return;
-  prev.addEventListener('click', () => aboutReleaseSetActive(aboutReleaseState.index - 1));
-  next.addEventListener('click', () => aboutReleaseSetActive(aboutReleaseState.index + 1));
-  viewport.addEventListener('keydown', event => {
-    if (event.key === 'ArrowLeft') { event.preventDefault(); aboutReleaseSetActive(aboutReleaseState.index - 1); }
-    if (event.key === 'ArrowRight') { event.preventDefault(); aboutReleaseSetActive(aboutReleaseState.index + 1); }
-  });
-  let wheelDelta = 0;
-  let wheelLockedUntil = 0;
-  viewport.addEventListener('wheel', event => {
-    const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
-    if (Math.abs(delta) < 1) return;
-    event.preventDefault();
-    if (Date.now() < wheelLockedUntil) return;
-    wheelDelta += delta;
-    if (Math.abs(wheelDelta) < 12) return;
-    const direction = wheelDelta > 0 ? 1 : -1;
-    wheelDelta = 0;
-    wheelLockedUntil = Date.now() + 560;
-    aboutReleaseSetActive(aboutReleaseState.index + direction);
-  }, { passive: false });
-
-  let dragStartX = 0;
-  let dragStartScroll = 0;
-  let dragging = false;
-  let dragPointerId = null;
-  let suppressClick = false;
-  viewport.addEventListener('pointerdown', event => {
-    if (event.pointerType !== 'mouse' || event.button !== 0) return;
-    dragging = true;
-    dragPointerId = event.pointerId;
-    suppressClick = false;
-    dragStartX = event.clientX;
-    dragStartScroll = viewport.scrollLeft;
-  });
-  viewport.addEventListener('pointermove', event => {
-    if (!dragging || event.pointerId !== dragPointerId || event.buttons !== 1) return;
-    const dx = event.clientX - dragStartX;
-    if (Math.abs(dx) > 6) {
-      suppressClick = true;
-      /* Capture only after the pointer has moved far enough to be a drag.
-         Capturing on pointerdown retargets a normal button click to the
-         viewport, so the active release card never receives its click. */
-      viewport.setPointerCapture?.(event.pointerId);
-    }
-    if (suppressClick) viewport.scrollLeft = dragStartScroll - dx;
-  });
-  viewport.addEventListener('pointerup', event => {
-    if (!dragging || event.pointerId !== dragPointerId) return;
-    dragging = false;
-    if (viewport.hasPointerCapture?.(event.pointerId)) viewport.releasePointerCapture(event.pointerId);
-    dragPointerId = null;
-  });
-  viewport.addEventListener('pointercancel', event => {
-    if (event.pointerId !== dragPointerId) return;
-    dragging = false;
-    if (viewport.hasPointerCapture?.(event.pointerId)) viewport.releasePointerCapture(event.pointerId);
-    dragPointerId = null;
-  });
-  viewport.addEventListener('click', event => {
-    if (!suppressClick) return;
-    event.preventDefault();
-    event.stopPropagation();
-    suppressClick = false;
-  }, true);
-
-  viewport.addEventListener('scroll', () => {
-    if (aboutReleaseState.scrollFrame) return;
-    aboutReleaseState.scrollFrame = requestAnimationFrame(() => {
-      aboutReleaseState.scrollFrame = 0;
-      const cards = [...viewport.querySelectorAll('[data-about-release-index]')];
-      if (!cards.length) return;
-      const center = viewport.getBoundingClientRect().left + viewport.clientWidth / 2;
-      let nearest = cards[0];
-      let distance = Infinity;
-      cards.forEach(card => {
-        const box = card.getBoundingClientRect();
-        const current = Math.abs((box.left + box.width / 2) - center);
-        if (current < distance) { distance = current; nearest = card; }
-      });
-      const index = Number(nearest.dataset.aboutReleaseIndex);
-      if (index !== aboutReleaseState.index) aboutReleaseSetActive(index, { skipScroll: true });
-      if (nearest.dataset.aboutReleaseClone !== 'real') {
-        requestAnimationFrame(() => {
-          const real = track.querySelector(`[data-about-release-clone="real"][data-about-release-index="${index}"]`);
-          if (real) aboutReleaseScrollToCard(real, 'auto');
-        });
-      }
+    if (!rolling) return;
+    const pause = $('#aboutPhotoPause');
+    pause.hidden = false;
+    pause.addEventListener('click', () => {
+      const paused = reel.classList.toggle('is-paused');
+      pause.setAttribute('aria-pressed', String(paused));
     });
-  }, { passive: true });
-}
-
-async function renderAboutReleaseCarousel() {
-  const root = document.getElementById('aboutReleaseCarousel');
-  if (!root || aboutReleaseState.ready) return;
-  root.hidden = false;
-  aboutReleaseStatus('Loading releases…');
-  let list;
-  try {
-    if (!sb) {
-      list = JSON.parse(localStorage.getItem('tw_releases') || '[]').filter(issue => issue.status === 'published');
-    } else {
-      list = await Data.publicResource('releases');
-    }
-  } catch (_) {
-    aboutReleaseStatus('Could not load releases.');
-    return;
-  }
-  aboutReleaseState.items = Array.isArray(list) ? list.filter(issue => issue && (issue.cover_url || issue.title)) : [];
-  releases = aboutReleaseState.items.slice();
-  if (!aboutReleaseState.items.length) {
-    aboutReleaseStatus('No public releases yet.');
-    return;
-  }
-  aboutReleaseState.ready = true;
-  aboutReleaseState.index = 0;
-  aboutReleaseStatus('');
-  aboutReleaseRenderCards();
-  aboutReleaseWire();
-  aboutReleaseSetActive(0);
-}
-
-function ensureAboutReleases() {
-  if (!document.getElementById('aboutReleaseCarousel') || aboutReleasePromise) return;
-  aboutReleasePromise = renderAboutReleaseCarousel().finally(() => {
-    aboutReleasePromise = null;
+  }).catch(() => {
+    // The headline and archive link still work if the photo feed is unavailable.
+  }).finally(() => {
+    aboutPhotoRequest = null;
   });
 }
 
@@ -7811,7 +7628,7 @@ async function route() {
     ensureReleasesPreview();
   }
   else if (routeName === 'releases') await renderReleasesPage();
-  else if (routeName === 'about') ensureAboutReleases();
+  else if (routeName === 'about') ensureAboutPhotos();
   else if (routeName === 'videos') await renderVideosPage();
   else if (routeName === 'memoriam') await renderMemoriamPage();
   else if (routeName === 'board') {
