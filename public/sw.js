@@ -12,7 +12,7 @@
  *                          cached shell beats the browser's offline error page.
  *
  *   same-origin assets     cache-first.
- *                          app.js?v=10 / styles.css?v=5 carry a manual version
+ *                          app.js and styles.css carry a content-derived version
  *                          in the query string, so the URL changes whenever the
  *                          file does. That makes cache-first safe here.
  *

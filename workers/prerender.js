@@ -5,8 +5,11 @@ const SITE_ORIGIN_URL = new URL(SITE_ORIGIN);
 const SUPABASE_ORIGIN = new URL(SUPABASE_URL).origin;
 const CACHE_TTL = 600; // 10 minutes
 const STALE_WHILE_REVALIDATE_SECONDS = 172800; // revalidate up to 2 days stale
-const HOME_CACHE_VERSION = '2';
+const HOME_CACHE_VERSION = '6db79b1134e8';
 const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
+const MAX_ARTICLE_WRITE_BYTES = 2 * 1024 * 1024;
+const MAX_ARTICLE_BATCH_ITEMS = 100;
+const MAX_REVALIDATE_BYTES = 16 * 1024;
 const ALLOWED_UPLOAD_CONTENT_TYPES = new Set([
   'image/jpeg', 'image/png', 'image/webp', 'image/gif'
 ]);
@@ -17,7 +20,7 @@ const ARTICLE_BODY_COLUMNS = 'body';
 const ARTICLE_ALLOWED_SELECTS = new Set([ARTICLE_PUBLIC_COLUMNS, ARTICLE_ADMIN_COLUMNS, ARTICLE_BODY_COLUMNS]);
 const ARTICLE_ALLOWED_QUERY_KEYS = new Set(['select', 'status', 'deleted_at', 'or', 'order', 'limit', 'id', '_']);
 const ARTICLE_ALLOWED_ORDERS = new Set(['date.desc.nullslast', 'updated.desc']);
-const HOME_COLUMNS = 'id,title,excerpt,thumbnail,date,cat,subcat,status,author,author2,read,views,featured,credits';
+const HOME_COLUMNS = 'id,title,excerpt,thumbnail,date,cat,subcat,author,author2,read,views,featured,credits';
 const FEED_COLUMNS = 'id,title,excerpt,date,updated,cat,author,author2,credits';
 const PUBLIC_DATA_RESOURCES = {
   'board-members': {
@@ -48,11 +51,57 @@ const PUBLIC_DATA_RESOURCES = {
     order: 'sort_order.asc'
   }
 };
+const ADMIN_DATA_RESOURCES = {
+  'board-members': {
+    table: 'board_members', key: 'id',
+    fields: new Set(['id', 'name', 'role', 'program', 'member_group', 'subgroup', 'initials', 'sort_order', 'updated']),
+    cacheTargets: ['home', 'articles', 'board', 'videos']
+  },
+  'board-photos': {
+    table: 'board_photos', key: 'name',
+    fields: new Set(['name', 'photo_url', 'updated']),
+    cacheTargets: ['board']
+  },
+  releases: {
+    table: 'issues', key: 'id',
+    fields: new Set(['id', 'title', 'volume', 'issue_date', 'status', 'category', 'heyzine_url', 'cover_url', 'updated']),
+    cacheTargets: ['releases']
+  },
+  videos: {
+    table: 'videos', key: 'id',
+    fields: new Set(['id', 'title', 'video_url', 'thumbnail_url', 'platform', 'published', 'description', 'status', 'sort_order', 'broadcasters', 'broadcaster_2', 'technicians', 'videojournalist', 'videojournalist_2', 'videojournalist_3', 'video_courtesy', 'video_courtesy_2', 'director', 'director_2', 'writer', 'writer_2', 'writer_3', 'animator', 'animator_2', 'editor', 'subcategory', 'orientation', 'updated']),
+    cacheTargets: ['videos']
+  },
+  memoriam: {
+    table: 'memoriam', key: 'id',
+    fields: new Set(['id', 'school_year', 'term_label', 'caption', 'photo_url', 'sort_order', 'updated']),
+    cacheTargets: ['memoriam']
+  },
+  profiles: {
+    table: 'profiles', key: 'id',
+    fields: new Set(['byline_names', 'updated']),
+    cacheTargets: []
+  },
+  'article-notes': {
+    table: 'article_notes', key: 'id',
+    fields: new Set(['article_id', 'author_id', 'author_email', 'body']),
+    cacheTargets: []
+  },
+  'article-revisions': {
+    table: 'article_revisions', key: 'id',
+    fields: new Set(['article_id', 'snapshot', 'saved_by', 'created_at']),
+    cacheTargets: []
+  }
+};
 const CATEGORY_LABELS = {
   news: 'News', editorial: 'Editorial', opinion: 'Opinion',
   features: 'Features', literary: 'Literary', sports: 'Sports',
   devcom: 'DevCom', entertainment: 'Entertainment'
 };
+
+const CACHE_INVALIDATION_TARGETS = new Set([
+  'home', 'articles', 'board', 'releases', 'videos', 'memoriam'
+]);
 
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -72,6 +121,54 @@ function storyPath(article) {
 
 function isUuid(value) {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(value || ''));
+}
+
+function isJwtLike(value) {
+  const token = String(value || '');
+  return token.split('.').length === 3 && token !== SUPABASE_KEY;
+}
+
+function homeCacheKey() {
+  return new Request(`${SITE_ORIGIN}/?__tw_home=${HOME_CACHE_VERSION}`);
+}
+
+function publicDataCacheKey(resource) {
+  return new Request(`${SITE_ORIGIN}/api/public-data?resource=${encodeURIComponent(resource)}`);
+}
+
+function publicArticleCacheKey() {
+  const url = new URL('/api/articles', SITE_ORIGIN);
+  url.searchParams.set('select', ARTICLE_PUBLIC_COLUMNS);
+  url.searchParams.set('status', 'eq.published');
+  url.searchParams.set('deleted_at', 'is.null');
+  url.searchParams.set('order', 'date.desc.nullslast');
+  url.searchParams.set('__tw_cache_role', 'anon');
+  return new Request(url.toString(), { method: 'GET' });
+}
+
+function storyCacheKey(id) {
+  return new Request(`${SITE_ORIGIN}/stories/${encodeURIComponent(id)}`);
+}
+
+function bodyForStatus(status, text) {
+  return [204, 205, 304].includes(status) ? null : text;
+}
+
+async function invalidatePublicCaches({ targets = [], storyIds = [] } = {}) {
+  const cache = caches.default;
+  const keys = [];
+  const requested = new Set(Array.isArray(targets) ? targets : []);
+  if (requested.has('home')) keys.push(homeCacheKey());
+  if (requested.has('articles')) keys.push(publicArticleCacheKey());
+  for (const resource of ['board-members', 'board-photos', 'releases', 'videos', 'memoriam']) {
+    const target = resource === 'board-members' || resource === 'board-photos' ? 'board' : resource;
+    if (requested.has(target)) keys.push(publicDataCacheKey(resource));
+  }
+  if (Array.isArray(storyIds)) {
+    storyIds.filter(isUuid).slice(0, MAX_ARTICLE_BATCH_ITEMS).forEach(id => keys.push(storyCacheKey(id)));
+  }
+  await Promise.all(keys.map(key => cache.delete(key).catch(() => false)));
+  return keys.length;
 }
 
 function storyDescription(article) {
@@ -150,19 +247,7 @@ function isOwnedImageUrl(value) {
   }
 }
 
-const RENDER_PATH = '/storage/v1/render/image/public/';
-const OBJECT_PATH = '/storage/v1/object/public/';
 const OG_CARD = { width: 1200, height: 630, quality: 80 };
-
-/* Route a Storage object through Supabase's on-the-fly image renderer.
-   Anything not in our bucket (external thumbnails, the local logo) is returned
-   untouched, since there is nothing to transform it with. */
-function renderImage(url, params) {
-  const src = String(url || '');
-  if (!isOwnedImageUrl(src) || src.indexOf(OBJECT_PATH) === -1) return isOwnedImageUrl(src) ? src : '';
-  const sep = src.indexOf('?') === -1 ? '?' : '&';
-  return src.replace(OBJECT_PATH, RENDER_PATH) + sep + params;
-}
 
 /* The image used for link previews.
    Social crawlers never run our JavaScript and are far pickier than a browser.
@@ -287,14 +372,6 @@ function formatDateShort(value) {
   return `${MONTHS_LONG[month - 1].slice(0, 3)} ${day}, ${year}`;
 }
 
-function formatHomeViews(value) {
-  const views = Number(value) || 0;
-  if (views === 0) return '';
-  if (views < 1000) return `${views} ${views === 1 ? 'view' : 'views'}`;
-  if (views < 1000000) return `${(views / 1000).toFixed(views < 10000 ? 1 : 0).replace(/\.0$/, '')}k views`;
-  return `${(views / 1000000).toFixed(1).replace(/\.0$/, '')}M views`;
-}
-
 function projectHomeArticle(article) {
   const source = article || {};
   return {
@@ -305,7 +382,6 @@ function projectHomeArticle(article) {
     date: source.date ?? null,
     cat: source.cat ?? null,
     subcat: source.subcat ?? null,
-    status: source.status ?? 'published',
     author: source.author ?? null,
     author2: source.author2 ?? null,
     read: source.read ?? null,
@@ -344,7 +420,7 @@ function renderHomeMarkup(articles) {
   const lead = articles.find(article => article.featured) || articles[0];
   const sidebar = articles.filter(article => String(article.id) !== String(lead.id)).slice(0, 6);
   const leadPath = storyPath(lead);
-  const leadMeta = [formatDateShort(lead.date), lead.read, formatHomeViews(lead.views)].filter(Boolean).join(' · ');
+  const leadMeta = [formatDateShort(lead.date), lead.read].filter(Boolean).join(' | ');
   const leadImage = lead.thumbnail
     ? imgTag(lead.thumbnail, [640, 1200], '(max-width: 900px) 100vw, 66vw', ' alt="" fetchpriority="high" decoding="async"')
     : '';
@@ -355,7 +431,7 @@ function renderHomeMarkup(articles) {
       ? imgTag(article.thumbnail, [240], '', ' alt="" loading="lazy" decoding="async"')
       : '';
     const thumb = image || escapeHtml(homeCategory(article).charAt(0));
-    const meta = [homeAuthors(article), formatDateShort(article.date), formatHomeViews(article.views)].filter(Boolean).join(' · ');
+    const meta = [homeAuthors(article), formatDateShort(article.date)].filter(Boolean).join(' | ');
     return `<div class="sidebar-item" data-server-home-story="true">
       <div class="sidebar-item-thumb">${thumb}</div>
       <div class="sidebar-item-content">
@@ -465,7 +541,7 @@ function storyMarkup(article) {
   /* Prefer the stored value; estimate from the body for pre-migration
      articles whose read column is still empty. */
   const readValue = article.read || estimateReadTime(article.body);
-  const readTime = readValue ? ` · ${escapeHtml(readValue)} read` : '';
+   const readTime = readValue ? ` | ${escapeHtml(readValue)} read` : '';
 
   /* Multi-width srcset so phones fetch the small variant and wide screens
      fetch the larger one. The CSS `.story-hero img` caps at 70vh with
@@ -492,7 +568,7 @@ function storyMarkup(article) {
         <div class="story-category">${escapeHtml(category)}</div>
         <h1>${escapeHtml(article.title)}</h1>
         ${article.excerpt ? `<p class="story-deck">${escapeHtml(article.excerpt)}</p>` : ''}
-        <div class="story-byline">${dateMarkup}${dateMarkup && readTime ? ' · ' : ''}${readTime.replace(/^ · /, '')}</div>
+         <div class="story-byline">${dateMarkup}${dateMarkup && readTime ? ' | ' : ''}${readTime.replace(/^ \| /, '')}</div>
         ${storyCreditsMarkup(article)}
         ${hero}
         <div class="story-content">${body}</div>
@@ -677,10 +753,10 @@ async function renderAndCacheStory(request, env, id, storyUrlKey, ctx) {
   const description = storyDescription(article);
   const canonical = `${SITE_ORIGIN}${storyPath(article)}`;
   const image = safeImageUrl(article.thumbnail);
-  /* Two different jobs: the page itself wants a responsive source (renderImage()
+  /* Two different jobs: the page itself wants a responsive source (imgUrl()
      is applied to the raw object above), while the link preview needs one
      fixed, crawler-safe card. The card URL is derived exactly once so it cannot
-     be feed back through itself. */
+     be fed back through itself. */
   const cardImage = socialCardUrl(image) || `${SITE_ORIGIN}/logo-tw.png`;
   const setMeta = (htmlText, pattern, attrs) => htmlText.replace(pattern, () => `<meta ${attrs}>`);
 
@@ -773,48 +849,56 @@ async function renderAndCacheStory(request, env, id, storyUrlKey, ctx) {
   return storyResponse;
 }
 
+async function renderHomeFresh(request, env, homeUrlKey) {
+  /* Bump this when the server-rendered homepage markup changes. The Cache API
+     survives Worker deployments, so a versioned internal key prevents an old
+     HTML shape from being served for the normal ten-minute TTL after release. */
+  let articles;
+  try {
+    const response = await fetchArticles({
+      select: HOME_COLUMNS,
+      status: 'eq.published',
+      order: 'date.desc',
+      limit: '20'
+    });
+    if (!response.ok) throw new Error('Homepage query failed');
+    const rows = await response.json();
+    articles = Array.isArray(rows) ? rows.map(projectHomeArticle) : [];
+  } catch {
+    /* Keep the static shell usable when Supabase is unavailable. Do not cache
+       this fallback, so the next request can try the homepage query again. */
+    return env.ASSETS.fetch(new URL('/', SITE_ORIGIN));
+  }
+
+  const assetResponse = await env.ASSETS.fetch(new URL('/', SITE_ORIGIN));
+  if (!assetResponse.ok) return assetResponse;
+  let html = await assetResponse.text();
+  const json = safeJsonForHtml(articles);
+  const replacement = `<div class="frontpage-grid" id="frontpageGrid" data-server-home="true">${renderHomeMarkup(articles)}</div>` +
+    `<script id="tw-home-data" type="application/json" data-server-home="true">${json}</script>`;
+  const homeGridPattern = /<div class="frontpage-grid" id="frontpageGrid"><\/div>/i;
+  if (!homeGridPattern.test(html)) return assetResponse;
+  html = html.replace(homeGridPattern, () => replacement);
+
+  const headers = new Headers(assetResponse.headers);
+  for (const header of ['content-length', 'content-encoding', 'etag', 'last-modified']) headers.delete(header);
+  headers.set('content-type', 'text/html; charset=utf-8');
+  headers.set('cache-control', `public, max-age=${CACHE_TTL}, s-maxage=${CACHE_TTL * 2}, stale-while-revalidate=${STALE_WHILE_REVALIDATE_SECONDS}`);
+  const homepage = new Response(request.method === 'HEAD' ? null : html, { status: 200, headers });
+  const cacheable = stampCacheResponse(homepage);
+  try { await caches.default.put(new Request(homeUrlKey), cacheable.clone()); } catch (e) { /* cache failure is non-fatal */ }
+  return cacheable;
+}
+
 async function renderHome(request, env, ctx) {
   /* Bump this when the server-rendered homepage markup changes. The Cache API
      survives Worker deployments, so a versioned internal key prevents an old
      HTML shape from being served for the normal ten-minute TTL after release. */
   const homeUrlKey = `${SITE_ORIGIN}/?__tw_home=${HOME_CACHE_VERSION}`;
-  return serveFreshOrStale(request, ctx, homeUrlKey, async () => {
-    let articles;
-    try {
-      const response = await fetchArticles({
-        select: HOME_COLUMNS,
-        status: 'eq.published',
-        order: 'date.desc',
-        limit: '20'
-      });
-      if (!response.ok) throw new Error('Homepage query failed');
-      const rows = await response.json();
-      articles = Array.isArray(rows) ? rows.map(projectHomeArticle) : [];
-    } catch {
-      /* Keep the static shell usable when Supabase is unavailable. Do not cache
-         this fallback, so the next request can try the homepage query again. */
-      return env.ASSETS.fetch(new URL('/', SITE_ORIGIN));
-    }
-
-    const assetResponse = await env.ASSETS.fetch(new URL('/', SITE_ORIGIN));
-    if (!assetResponse.ok) return assetResponse;
-    let html = await assetResponse.text();
-    const json = safeJsonForHtml(articles);
-    const replacement = `<div class="frontpage-grid" id="frontpageGrid" data-server-home="true">${renderHomeMarkup(articles)}</div>` +
-      `<script id="tw-home-data" type="application/json" data-server-home="true">${json}</script>`;
-    const homeGridPattern = /<div class="frontpage-grid" id="frontpageGrid"><\/div>/i;
-    if (!homeGridPattern.test(html)) return assetResponse;
-    html = html.replace(homeGridPattern, () => replacement);
-
-    const headers = new Headers(assetResponse.headers);
-    for (const header of ['content-length', 'content-encoding', 'etag', 'last-modified']) headers.delete(header);
-    headers.set('content-type', 'text/html; charset=utf-8');
-    headers.set('cache-control', `public, max-age=${CACHE_TTL}, s-maxage=${CACHE_TTL * 2}, stale-while-revalidate=${STALE_WHILE_REVALIDATE_SECONDS}`);
-    const homepage = new Response(request.method === 'HEAD' ? null : html, { status: 200, headers });
-    const cacheable = stampCacheResponse(homepage);
-    try { await caches.default.put(new Request(homeUrlKey), cacheable.clone()); } catch (e) { /* cache failure is non-fatal */ }
-    return cacheable;
-  });
+  const refresh = new URL(request.url).searchParams.has('refresh')
+    && (request.headers.get('authorization') || '').startsWith('Bearer ');
+  if (refresh) return renderHomeFresh(request, env, homeUrlKey);
+  return serveFreshOrStale(request, ctx, homeUrlKey, () => renderHomeFresh(request, env, homeUrlKey));
 }
 
 async function renderSitemap(env, ctx) {
@@ -926,7 +1010,7 @@ async function renderFeed(env, ctx) {
     <name>The Work</name>
     <email>tsu.tw78@gmail.com</email>
   </author>
-  <rights>© ${new Date().getFullYear()} The Work · Tarlac State University</rights>
+   <rights>© ${new Date().getFullYear()} The Work | Tarlac State University</rights>
   ${entries}
 </feed>`;
 
@@ -1046,7 +1130,7 @@ async function handleThumbUpload(request) {
     return new Response('Upload service is temporarily unavailable.', { status: 503 });
   }
   const text = await upstream.text();
-  return new Response(text, {
+  return new Response(bodyForStatus(upstream.status, text), {
     status: upstream.status,
     headers: {
       'content-type': upstream.headers.get('content-type') || 'application/json',
@@ -1055,25 +1139,283 @@ async function handleThumbUpload(request) {
   });
 }
 
+async function handleArticleBatch(request) {
+  if (request.method !== 'POST') return new Response('Method not allowed', { status: 405 });
+  const auth = request.headers.get('authorization') || '';
+  if (!isJwtLike(auth.startsWith('Bearer ') ? auth.slice(7).trim() : '')) {
+    return new Response('Article writes require authentication.', { status: 403 });
+  }
+
+  let bounded;
+  try { bounded = await readBoundedBody(request, MAX_ARTICLE_WRITE_BYTES); }
+  catch { return new Response('Could not read article batch payload.', { status: 400 }); }
+  if (bounded.tooLarge) return new Response('Article batch payload is too large.', { status: 413 });
+  if (!bounded.body.byteLength) return new Response('Article batch payload is required.', { status: 400 });
+
+  let payload;
+  try { payload = JSON.parse(new TextDecoder().decode(bounded.body)); }
+  catch { return new Response('Article batch payload must be valid JSON.', { status: 400 }); }
+
+  const ids = Array.isArray(payload && payload.ids) ? [...new Set(payload.ids.map(String))] : [];
+  if (!ids.length || ids.length > MAX_ARTICLE_BATCH_ITEMS || ids.some(id => !isUuid(id))) {
+    return new Response('Article batch ids are invalid.', { status: 400 });
+  }
+  const patch = payload && payload.patch;
+  if (!patch || Array.isArray(patch) || typeof patch !== 'object') {
+    return new Response('Article batch patch is required.', { status: 400 });
+  }
+  const allowedFields = new Set(['status', 'deleted_at', 'updated', 'last_edited_by']);
+  const patchKeys = Object.keys(patch);
+  if (!patchKeys.length || patchKeys.some(key => !allowedFields.has(key))) {
+    return new Response('Article batch patch contains unsupported fields.', { status: 400 });
+  }
+
+  const target = new URL(SUPABASE_URL + '/rest/v1/articles');
+  target.searchParams.set('id', `in.(${ids.join(',')})`);
+  let upstream;
+  try {
+    upstream = await fetch(target.toString(), {
+      method: 'PATCH',
+      headers: {
+        apikey: SUPABASE_KEY,
+        Authorization: auth,
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        Prefer: 'return=minimal'
+      },
+      body: JSON.stringify(patch)
+    });
+  } catch {
+    return new Response('Article service is temporarily unavailable.', { status: 503 });
+  }
+
+  const text = await upstream.text();
+  if (upstream.ok) {
+    try {
+      await invalidatePublicCaches({ targets: ['home', 'articles'], storyIds: ids });
+    } catch (_) { /* cache invalidation is non-fatal */ }
+  }
+  return new Response(bodyForStatus(upstream.status, text), {
+    status: upstream.status,
+    headers: {
+      'content-type': upstream.headers.get('content-type') || 'application/json',
+      'cache-control': 'no-store, must-revalidate'
+    }
+  });
+}
+
+async function handleRevalidate(request) {
+  if (request.method !== 'POST') return new Response('Method not allowed', { status: 405 });
+  const auth = request.headers.get('authorization') || '';
+  if (!isJwtLike(auth.startsWith('Bearer ') ? auth.slice(7).trim() : '')) {
+    return new Response('Cache revalidation requires authentication.', { status: 403 });
+  }
+
+  let bounded;
+  try { bounded = await readBoundedBody(request, MAX_REVALIDATE_BYTES); }
+  catch { return new Response('Could not read cache revalidation payload.', { status: 400 }); }
+  if (bounded.tooLarge) return new Response('Cache revalidation payload is too large.', { status: 413 });
+  if (!bounded.body.byteLength) return new Response('Cache revalidation payload is required.', { status: 400 });
+
+  let payload;
+  try { payload = JSON.parse(new TextDecoder().decode(bounded.body)); }
+  catch { return new Response('Cache revalidation payload must be valid JSON.', { status: 400 }); }
+  const targets = Array.isArray(payload && payload.targets) ? [...new Set(payload.targets.map(String))] : [];
+  const storyIds = Array.isArray(payload && payload.storyIds) ? [...new Set(payload.storyIds.map(String))] : [];
+  if (!targets.length || targets.some(target => !CACHE_INVALIDATION_TARGETS.has(target))) {
+    return new Response('Cache revalidation targets are invalid.', { status: 400 });
+  }
+  if (storyIds.some(id => !isUuid(id)) || storyIds.length > MAX_ARTICLE_BATCH_ITEMS) {
+    return new Response('Cache revalidation story ids are invalid.', { status: 400 });
+  }
+
+  const deleted = await invalidatePublicCaches({ targets, storyIds });
+  return new Response(JSON.stringify({ deleted }), {
+    status: 200,
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store, must-revalidate'
+    }
+  });
+}
+
+async function handleAdminDataMutation(request) {
+  if (!['POST', 'PATCH', 'DELETE'].includes(request.method)) {
+    return new Response('Method not allowed', { status: 405 });
+  }
+  const token = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '').trim();
+  if (!isJwtLike(token)) return new Response('Admin writes require authentication.', { status: 403 });
+  const url = new URL(request.url);
+  const resource = url.searchParams.get('resource') || '';
+  const config = ADMIN_DATA_RESOURCES[resource];
+  if (!config) return new Response('Unknown admin resource.', { status: 404 });
+
+  const key = url.searchParams.get('key');
+  if (request.method !== 'POST' && (!key || key.length > 200 || /[\r\n]/.test(key))) {
+    return new Response('Admin mutation requires one valid key.', { status: 400 });
+  }
+
+  let body = null;
+  if (request.method !== 'DELETE') {
+    let bounded;
+    try { bounded = await readBoundedBody(request, MAX_ARTICLE_WRITE_BYTES); }
+    catch { return new Response('Could not read admin payload.', { status: 400 }); }
+    if (bounded.tooLarge) return new Response('Admin payload is too large.', { status: 413 });
+    if (!bounded.body.byteLength) return new Response('Admin payload is required.', { status: 400 });
+    try { body = JSON.parse(new TextDecoder().decode(bounded.body)); }
+    catch { return new Response('Admin payload must be valid JSON.', { status: 400 }); }
+    if (!body || Array.isArray(body) || typeof body !== 'object') {
+      return new Response('Admin payload must be an object.', { status: 400 });
+    }
+    const keys = Object.keys(body);
+    if (keys.some(field => !config.fields.has(field))) {
+      return new Response('Admin payload contains unsupported fields.', { status: 400 });
+    }
+  }
+
+  const target = new URL(`${SUPABASE_URL}/rest/v1/${config.table}`);
+  if (request.method === 'POST') {
+    target.searchParams.set('on_conflict', config.key);
+  } else {
+    target.searchParams.set(config.key, `eq.${key}`);
+  }
+
+  let upstream;
+  try {
+    upstream = await fetch(target.toString(), {
+      method: request.method,
+      headers: {
+        apikey: SUPABASE_KEY,
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/json',
+        ...(body ? {
+          'Content-Type': 'application/json',
+          Prefer: request.method === 'POST' ? 'resolution=merge-duplicates,return=minimal' : 'return=minimal'
+        } : {})
+      },
+      body: body ? JSON.stringify(body) : undefined
+    });
+  } catch {
+    return new Response('Admin service is temporarily unavailable.', { status: 503 });
+  }
+
+  const text = await upstream.text();
+  if (upstream.ok && config.cacheTargets.length) {
+    try { await invalidatePublicCaches({ targets: config.cacheTargets }); } catch (_) { /* non-fatal */ }
+  }
+  return new Response(bodyForStatus(upstream.status, text), {
+    status: upstream.status,
+    headers: {
+      'content-type': upstream.headers.get('content-type') || 'application/json',
+      'cache-control': 'no-store, must-revalidate'
+    }
+  });
+}
+
 /* Image cache proxy — Cloudflare edge caches every render URL so repeat
    views never touch Supabase. This is the single biggest egress saver. */
-/* Articles REST proxy - Cloudflare edge caches every Supabase REST
+/* Articles REST proxy - Cloudflare edge caches every public Supabase REST
    response for 5 minutes, so the majority of reads never touch
    Supabase at all. This is the single biggest egress saver for
    PostgREST traffic, which was 89% of total egress on Oct 4 (127 MB
    out of 143 MB).
 
-   Only GET is accepted. Query string is passed straight through to
-   Supabase with apikey + Authorization headers attached server-side,
-   so no credential is ever exposed to the browser. The cache key is
-   the full target URL, meaning each distinct query (select, filter,
-   order) gets its own cache entry. */
+   GET is the cached read path. Authenticated article writes also pass
+   through this same-origin route so browsers do not have to send large
+   editor payloads directly to Supabase. The user's JWT is forwarded and
+   Supabase RLS remains the authority for every write. */
 async function handleArticlesProxy(request, ctx) {
+  const url = new URL(request.url);
+  const clientAuth = request.headers.get('authorization') || '';
+  const clientToken = clientAuth.startsWith('Bearer ') ? clientAuth.slice(7).trim() : '';
+  /* A publishable `sb_...` key is not a user session. Treat only a JWT-shaped
+     bearer token as authenticated so a caller cannot unlock the admin path by
+     echoing the public key back in Authorization. Supabase still remains the
+     authority and rejects forged JWTs upstream. */
+  const isAuthenticated = isJwtLike(clientToken);
+
   if (request.method !== 'GET') {
-    return new Response('Method not allowed', { status: 405 });
+    if (!['POST', 'PATCH', 'DELETE'].includes(request.method)) {
+      return new Response('Method not allowed', { status: 405 });
+    }
+    if (!isAuthenticated) {
+      return new Response('Article writes require authentication.', { status: 403 });
+    }
+
+    const queryKeys = [...new Set([...url.searchParams.keys()])];
+    if (request.method === 'POST') {
+      if (queryKeys.length) return new Response('Article create does not accept query parameters.', { status: 400 });
+    } else {
+      if (queryKeys.some(key => key !== 'id') || url.searchParams.getAll('id').length !== 1) {
+        return new Response('Article updates require one id filter.', { status: 400 });
+      }
+      const idFilter = url.searchParams.get('id');
+      if (!/^eq\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idFilter || '')) {
+        return new Response('Invalid article id filter.', { status: 400 });
+      }
+    }
+
+    const target = new URL(SUPABASE_URL + '/rest/v1/articles');
+    if (request.method === 'POST') target.searchParams.set('on_conflict', 'id');
+    if (request.method === 'POST') target.searchParams.set('select', ARTICLE_ADMIN_COLUMNS + ',body');
+    if (request.method !== 'POST') target.searchParams.set('id', url.searchParams.get('id'));
+
+    let body = null;
+    if (request.method !== 'DELETE') {
+      let bounded;
+      try {
+        bounded = await readBoundedBody(request, MAX_ARTICLE_WRITE_BYTES);
+      } catch {
+        return new Response('Could not read article payload.', { status: 400 });
+      }
+      if (bounded.tooLarge) return new Response('Article payload is too large.', { status: 413 });
+      if (!bounded.body.byteLength) return new Response('Article payload is required.', { status: 400 });
+      try {
+        body = JSON.parse(new TextDecoder().decode(bounded.body));
+      } catch {
+        return new Response('Article payload must be valid JSON.', { status: 400 });
+      }
+      if (!body || Array.isArray(body) || typeof body !== 'object') {
+        return new Response('Article payload must be an object.', { status: 400 });
+      }
+    }
+
+    let upstream;
+    try {
+      upstream = await fetch(target.toString(), {
+        method: request.method,
+        headers: {
+          apikey: SUPABASE_KEY,
+          Authorization: clientAuth,
+          Accept: 'application/json',
+          ...(body ? {
+            'Content-Type': 'application/json',
+          Prefer: request.method === 'POST'
+              ? 'resolution=merge-duplicates,return=representation'
+              : 'return=minimal'
+          } : {})
+        },
+        body: body ? JSON.stringify(body) : undefined
+      });
+    } catch {
+      return new Response('Article service is temporarily unavailable.', { status: 503 });
+    }
+
+    const text = await upstream.text();
+    const storyId = request.method === 'POST'
+      ? body && body.id
+      : String(url.searchParams.get('id') || '').replace(/^eq\./, '');
+    if (upstream.ok) {
+      try {
+        await invalidatePublicCaches({ targets: ['home', 'articles'], storyIds: storyId ? [storyId] : [] });
+      } catch (_) { /* cache invalidation is non-fatal */ }
+    }
+    const headers = new Headers();
+    headers.set('content-type', upstream.headers.get('content-type') || 'application/json');
+    headers.set('cache-control', 'no-store, must-revalidate');
+    return new Response(bodyForStatus(upstream.status, text), { status: upstream.status, headers });
   }
 
-  const url = new URL(request.url);
   const select = url.searchParams.get('select') || '';
   if (!ARTICLE_ALLOWED_SELECTS.has(select) || url.searchParams.getAll('select').length !== 1) {
     return new Response('Unsupported article projection.', { status: 400 });
@@ -1116,14 +1458,6 @@ async function handleArticlesProxy(request, ctx) {
      role, which is the only way scheduled articles and drafts become
      visible — the `articles_public_read` policy that anon requests
      hit filters them out (`publish_at <= now()`). */
-  const clientAuth = request.headers.get('authorization') || '';
-  const clientToken = clientAuth.startsWith('Bearer ') ? clientAuth.slice(7).trim() : '';
-  /* A publishable `sb_...` key is not a user session. Treat only a JWT-shaped
-     bearer token as authenticated so a caller cannot unlock the admin
-     projection by echoing the public key back in Authorization. Supabase still
-     remains the authority and rejects forged JWTs upstream. */
-  const isAuthenticated = clientToken.split('.').length === 3 && clientToken !== SUPABASE_KEY;
-
   if (select === ARTICLE_ADMIN_COLUMNS && !isAuthenticated) {
     return new Response('Article projection requires authentication.', { status: 403 });
   }
@@ -1317,7 +1651,10 @@ async function route(request, env, ctx) {
 
   if (url.pathname === '/api/upload-thumb') return handleThumbUpload(request);
   if (url.pathname === '/api/image-proxy') return handleImageProxy(request, ctx);
+  if (url.pathname === '/api/articles/batch') return handleArticleBatch(request);
   if (url.pathname === '/api/articles') return handleArticlesProxy(request, ctx);
+  if (url.pathname === '/api/revalidate') return handleRevalidate(request);
+  if (url.pathname === '/api/admin-data') return handleAdminDataMutation(request);
   if (url.pathname === '/api/public-data' && request.method === 'GET') {
     return renderPublicData(request, ctx, url.searchParams.get('resource') || '');
   }

@@ -31,12 +31,17 @@ function getCredits(article) {
   }
   const c = (article.credits && typeof article.credits === 'object') ? article.credits : {};
   const norm = (v) => Array.isArray(v) ? v.map(String).filter(Boolean) : [];
+  const authors = norm(c.authors);
+  const photojournalists = norm(c.photojournalists);
+  const layout = norm(c.layout);
+  const graphics = norm(c.graphics);
+  const courtesy = norm(c.courtesy);
   return {
-    authors:          norm(c.authors).length          ? norm(c.authors)          : [article.author, article.author2].filter(Boolean),
-    photojournalists: norm(c.photojournalists).length ? norm(c.photojournalists) : [article.photojournalist, article.photojournalist_2].filter(Boolean),
-    layout:           norm(c.layout).length           ? norm(c.layout)           : [article.layout_by, article.layout_by_2].filter(Boolean),
-    graphics:         norm(c.graphics).length         ? norm(c.graphics)         : [article.graphics_by].filter(Boolean),
-    courtesy:         norm(c.courtesy).length         ? norm(c.courtesy)         : [article.photo_courtesy].filter(Boolean)
+    authors:          authors.length          ? authors          : [article.author, article.author2].filter(Boolean),
+    photojournalists: photojournalists.length ? photojournalists : [article.photojournalist, article.photojournalist_2].filter(Boolean),
+    layout:           layout.length           ? layout           : [article.layout_by, article.layout_by_2].filter(Boolean),
+    graphics:         graphics.length         ? graphics         : [article.graphics_by].filter(Boolean),
+    courtesy:         courtesy.length         ? courtesy         : [article.photo_courtesy].filter(Boolean)
   };
 }
 
@@ -94,11 +99,14 @@ function countWords(text) {
 function updateWordMeter() {
   const countEl = document.getElementById('wordCount');
   const readEl = document.getElementById('readTimeHint');
+  const formReadEl = document.getElementById('fRead');
   const body = document.getElementById('fBody');
-  if (!countEl || !readEl || !body) return;
+  if (!body) return;
   const words = countWords(body.value);
-  countEl.textContent = words === 1 ? '1 word' : words.toLocaleString() + ' words';
-  readEl.textContent = words === 0 ? '—' : '~' + Math.max(1, Math.round(words / 200)) + ' min read';
+  const readTime = words === 0 ? '' : Math.max(1, Math.round(words / 200)) + ' min';
+  if (countEl) countEl.textContent = words === 1 ? '1 word' : words.toLocaleString() + ' words';
+  if (readEl) readEl.textContent = words === 0 ? '—' : '~' + readTime + ' read';
+  if (formReadEl) formReadEl.value = readTime;
 }
 
 /* Live preview of the social link card. Keep the URL and image behavior
@@ -322,7 +330,8 @@ function unlockScroll() {
 const todayISO = () => new Date().toISOString().slice(0,10);
 const fmtDate = iso => { if(!iso) return '—'; const d=new Date(iso+'T00:00:00'); return isNaN(d)?iso:d.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}); };
 const fmtDateLong = iso => { if(!iso) return '—'; const d=new Date(iso+'T00:00:00'); return isNaN(d)?iso:d.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'}); };
-const fmtDateTimeLive = d => d.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'}) + ' · ' + d.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',hour12:true});
+const PUBLIC_META_SEPARATOR = ' | ';
+const fmtDateTimeLive = d => d.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'}) + PUBLIC_META_SEPARATOR + d.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',hour12:true});
 const timeAgo = ts => { if(!ts) return '—'; const diff=Date.now()-new Date(ts).getTime(); if(diff<60000) return 'just now'; const m=Math.floor(diff/60000); if(m<60) return m+'m ago'; const h=Math.floor(m/60); if(h<24) return h+'h ago'; return Math.floor(h/24)+'d ago'; };
 const toLocalDateTimeInput = iso => { if(!iso) return ''; const d=new Date(iso); if(isNaN(d)) return ''; const p=n=>String(n).padStart(2,'0'); return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+'T'+p(d.getHours())+':'+p(d.getMinutes()); };
 
@@ -359,8 +368,16 @@ function scheduleBadgeHtml(a) {
 // ---------- subtle entrance animations ----------
 const TW_FADE_TARGETS = '.article,.lead-story,.sidebar-item,.board-card,.release-card,.video-card,.memoriam-item,.panel,.stat-card';
 let twFadeObs = null;
+function twPrefersReducedMotion() {
+  return typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
 function twInitFade() {
-  if (!('IntersectionObserver' in window)) return;
+  if (twPrefersReducedMotion() || !('IntersectionObserver' in window)) {
+    document.documentElement.classList.remove('tw-motion-ready');
+    return;
+  }
+  document.documentElement.classList.add('tw-motion-ready');
   twFadeObs = new IntersectionObserver((entries) => {
     entries.forEach((entry) => {
       if (entry.isIntersecting) {
@@ -371,8 +388,15 @@ function twInitFade() {
   }, { threshold: 0.06, rootMargin: '0px 0px -30px 0px' });
 }
 function twApplyFade() {
-  if (!twFadeObs) return;
   const els = document.querySelectorAll(TW_FADE_TARGETS);
+  if (twPrefersReducedMotion()) {
+    els.forEach((el) => {
+      el.classList.add('in');
+      el.style.removeProperty('transition-delay');
+    });
+    return;
+  }
+  if (!twFadeObs) return;
   let i = 0;
   els.forEach((el) => {
     if (el.classList.contains('tw-fade')) return;
@@ -573,6 +597,8 @@ let editorIdentityCallback = null;
    editor opens a row, which keeps the dashboard query small without changing
    the public article list or modal behavior. */
 const ADMIN_ARTICLE_COLUMNS = 'id,title,excerpt,thumbnail,date,cat,subcat,status,author,author2,read,views,featured,updated,publish_at,photojournalist,photojournalist_2,photo_courtesy,layout_by,layout_by_2,graphics_by,credits,created_by,last_edited_by';
+const ADMIN_RELEASE_COLUMNS = 'id,title,volume,issue_date,status,category,heyzine_url,cover_url,updated';
+const ADMIN_VIDEO_COLUMNS = 'id,title,video_url,thumbnail_url,platform,published,description,status,sort_order,broadcasters,broadcaster_2,technicians,videojournalist,videojournalist_2,videojournalist_3,video_courtesy,video_courtesy_2,director,director_2,writer,writer_2,writer_3,animator,animator_2,editor,subcategory,orientation,updated';
 
 /* ---------- Revision history ----------
    Every successful article save inserts a JSONB snapshot into
@@ -604,18 +630,18 @@ function twFormatRevisionWhen(ts) {
 }
 
 async function refreshPublicArticleState() {
-  try {
-    const published = await Data.listPublished();
-    articles = Array.isArray(published) ? published : [];
-  } catch (err) {
-    console.warn('[The Work] Could not refresh published articles', err);
-  }
-  try {
-    const all = await Data.listAll();
-    window.__allArticles = Array.isArray(all) ? all : [];
-  } catch (err) {
-    console.warn('[The Work] Could not refresh all articles', err);
-  }
+  const [published, all] = await Promise.all([
+    Data.listPublished().catch(err => {
+      console.warn('[The Work] Could not refresh published articles', err);
+      return [];
+    }),
+    Data.listAll().catch(err => {
+      console.warn('[The Work] Could not refresh all articles', err);
+      return [];
+    })
+  ]);
+  articles = Array.isArray(published) ? published : [];
+  window.__allArticles = Array.isArray(all) ? all : [];
 }
 
 function safeAllArticles() {
@@ -668,6 +694,8 @@ function twCollectDraft() {
 
 let twAutosaveLastAt = 0;
 let twAutosaveTickTimer = null;
+let twLastDraftKey = '';
+let twLastDraftComparable = '';
 
 function twUpdateAutosaveIndicator() {
   const el = document.getElementById('editorAutosave');
@@ -692,7 +720,14 @@ function twSaveDraft() {
   if (typeof twNeedsEditorPicker === 'function' && twNeedsEditorPicker() && !twGetEditorFromStorage()) return;
   const key = twDraftKey(draft && draft.id);
   if (!draft || !key) return;
+  const comparable = JSON.stringify({ ...draft, updated: '' });
+  if (key === twLastDraftKey && comparable === twLastDraftComparable) {
+    twUpdateAutosaveIndicator();
+    return;
+  }
   localStorage.setItem(key, JSON.stringify(draft));
+  twLastDraftKey = key;
+  twLastDraftComparable = comparable;
   twAutosaveLastAt = Date.now();
   twUpdateAutosaveIndicator();
 }
@@ -756,7 +791,7 @@ function twApplyDraft(draft) {
 function twOfferDraft(id = editingId || 'new') {
   const draft = twLoadDraft(id);
   if (!draft || !$('#articleForm')) return;
-  const hasCurrent = $('#fTitle').value.trim() || $('#fBody').value.trim() || $('#fExcerpt').value.trim() || $('#fAuthor').value.trim();
+  const hasCurrent = $('#fTitle').value.trim() || $('#fBody').value.trim() || $('#fExcerpt').value.trim();
   if (hasCurrent && !id) return;
   if (hasCurrent && id !== 'new' && editingId && editingId === id) return;
   twApplyDraft(draft);
@@ -808,6 +843,154 @@ async function rest(query) {
     throw new Error('Articles API ' + res.status + (body ? ': ' + body.slice(0, 200) : ''));
   }
   return res.json();
+}
+
+/* Authenticated article writes stay same-origin. Reads already use
+   /api/articles, and routing saves through the Worker keeps browsers with
+   strict privacy controls from failing on a direct Supabase write. The
+   Worker forwards this JWT to Supabase, so RLS still decides whether the
+   signed-in editor may write. */
+async function twArticleMutation(method, id, payload) {
+  if (!sb) throw new Error('Not connected');
+  let retried = false;
+  while (true) {
+    let authData = null;
+    try { authData = await sb.auth.getSession(); } catch (_) { /* use the last known session below */ }
+    const token = (authData && authData.data && authData.data.session && authData.data.session.access_token)
+      || (session && session.access_token)
+      || '';
+    if (!token) {
+      twHandleExpiredSession();
+      throw new Error('Your session expired. Sign in again.');
+    }
+    const headers = { Accept: 'application/json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    if (payload != null) headers['Content-Type'] = 'application/json';
+    const query = id ? `?id=${encodeURIComponent('eq.' + id)}` : '';
+    let response;
+    try {
+      response = await fetch('/api/articles' + query, {
+        method,
+        headers,
+        body: payload == null ? undefined : JSON.stringify(payload)
+      });
+    } catch (err) {
+      throw new Error('Article request failed. Check the connection and try again.');
+    }
+    if (response.status === 401 && !retried) {
+      retried = true;
+      if (await twTryRefreshSession()) continue;
+      twHandleExpiredSession();
+    }
+    if (!response.ok) {
+      const body = await response.text().catch(() => '');
+      throw new Error('Articles API ' + response.status + (body ? ': ' + body.slice(0, 200) : ''));
+    }
+    if (response.status === 204) return null;
+    const text = await response.text();
+    if (!text) return null;
+    try {
+      const data = JSON.parse(text);
+      return Array.isArray(data) ? (data[0] || null) : data;
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+async function twArticleBatchMutation(ids, patch) {
+  if (!sb) throw new Error('Not connected');
+  let retried = false;
+  while (true) {
+    let authData = null;
+    try { authData = await sb.auth.getSession(); } catch (_) { /* use the last known session below */ }
+    const token = (authData && authData.data && authData.data.session && authData.data.session.access_token)
+      || (session && session.access_token)
+      || '';
+    if (!token) {
+      twHandleExpiredSession();
+      throw new Error('Your session expired. Sign in again.');
+    }
+    const response = await fetch('/api/articles/batch', {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({ ids, patch })
+    });
+    if (response.status === 401 && !retried) {
+      retried = true;
+      if (await twTryRefreshSession()) continue;
+      twHandleExpiredSession();
+    }
+    if (!response.ok) {
+      const body = await response.text().catch(() => '');
+      throw new Error('Article batch API ' + response.status + (body ? ': ' + body.slice(0, 200) : ''));
+    }
+    return response.json().catch(() => []);
+  }
+}
+
+async function twRevalidatePublicCaches(targets, storyIds) {
+  if (!sb) return;
+  try {
+    const { data } = await sb.auth.getSession();
+    const token = (data && data.session && data.session.access_token)
+      || (session && session.access_token)
+      || '';
+    if (!token) return;
+    const response = await fetch('/api/revalidate', {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({ targets, storyIds: storyIds || [] })
+    });
+    if (!response.ok) console.warn('[The Work] Public cache revalidation failed', response.status);
+  } catch (err) {
+    /* A write that reached Supabase must stay successful if cache cleanup fails. */
+    console.warn('[The Work] Public cache revalidation failed', err);
+  }
+}
+
+async function twAdminMutation(resource, method, key, payload) {
+  if (!sb) throw new Error('Not connected');
+  const { data } = await sb.auth.getSession();
+  const token = (data && data.session && data.session.access_token)
+    || (session && session.access_token)
+    || '';
+  if (!token) {
+    twHandleExpiredSession();
+    throw new Error('Your session expired. Sign in again.');
+  }
+  const query = new URLSearchParams({ resource });
+  if (key != null) query.set('key', String(key));
+  const response = await fetch('/api/admin-data?' + query.toString(), {
+    method,
+    headers: {
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+      ...(payload == null ? {} : { 'Content-Type': 'application/json' })
+    },
+    body: payload == null ? undefined : JSON.stringify(payload)
+  });
+  if (!response.ok) {
+    const body = await response.text().catch(() => '');
+    throw new Error('Admin API ' + response.status + (body ? ': ' + body.slice(0, 200) : ''));
+  }
+  if (response.status === 204) return null;
+  const text = await response.text();
+  if (!text) return null;
+  try {
+    const parsed = JSON.parse(text);
+    return Array.isArray(parsed) ? (parsed[0] || null) : parsed;
+  } catch (_) {
+    return null;
+  }
 }
 
 const Data = {
@@ -908,8 +1091,7 @@ const Data = {
       appCache.allArticles = null;
       return article;
     }
-    const { data, error } = await sb.from('articles').upsert(article).select().single();
-    if (error) throw error;
+    const data = await twArticleMutation('POST', null, article);
     appCache.publishedArticles = null;
     appCache.allArticles = null;
     return data;
@@ -924,8 +1106,7 @@ const Data = {
       appCache.allArticles = null;
       return;
     }
-    const { error } = await sb.from('articles').update({ deleted_at: new Date().toISOString() }).eq('id', id);
-    if (error) throw error;
+    await twArticleMutation('PATCH', id, { deleted_at: new Date().toISOString() });
     appCache.publishedArticles = null;
     appCache.allArticles = null;
   },
@@ -940,8 +1121,7 @@ const Data = {
       appCache.allArticles = null;
       return;
     }
-    const { error } = await sb.from('articles').update({ deleted_at: null }).eq('id', id);
-    if (error) throw error;
+    await twArticleMutation('PATCH', id, { deleted_at: null });
     appCache.publishedArticles = null;
     appCache.allArticles = null;
   },
@@ -954,8 +1134,7 @@ const Data = {
       appCache.allArticles = null;
       return;
     }
-    const { error } = await sb.from('articles').delete().eq('id', id);
-    if (error) throw error;
+    await twArticleMutation('DELETE', id, null);
     appCache.publishedArticles = null;
     appCache.allArticles = null;
   },
@@ -1012,9 +1191,9 @@ const Data = {
       sort_order: m.sort_order || 100,
       updated: new Date().toISOString()
     };
-    const { data, error } = await sb.from('board_members').upsert(payload).select().single();
-    if (error) throw error;
+    const data = await twAdminMutation('board-members', 'POST', null, payload);
     if (oldName) await Data.renameMemberReferences(oldName, m.name);
+    if (oldName) await twRevalidatePublicCaches(['home', 'articles', 'board', 'videos']);
     return data;
   },
   async renameMemberReferences(oldName, newName) {
@@ -1022,15 +1201,14 @@ const Data = {
 
     /* --- board_photos: photo row is keyed by name. Move the key. --- */
     try {
-      const { error: renameErr } = await sb.from('board_photos')
-        .update({ name: newName, updated: new Date().toISOString() })
-        .eq('name', oldName);
-      if (renameErr) {
+      try {
+        await twAdminMutation('board-photos', 'PATCH', oldName, { name: newName, updated: new Date().toISOString() });
+      } catch (renameErr) {
         /* If `name` is a PK and RLS blocks UPDATE, fall back to delete+insert. */
-        const { data: row } = await sb.from('board_photos').select('*').eq('name', oldName).maybeSingle();
+        const { data: row } = await sb.from('board_photos').select('name,photo_url').eq('name', oldName).maybeSingle();
         if (row) {
-          await sb.from('board_photos').delete().eq('name', oldName);
-          await sb.from('board_photos').insert({ name: newName, photo_url: row.photo_url, updated: new Date().toISOString() });
+          await twAdminMutation('board-photos', 'DELETE', oldName, null);
+          await twAdminMutation('board-photos', 'POST', null, { name: newName, photo_url: row.photo_url, updated: new Date().toISOString() });
         }
       }
     } catch (e) { console.warn('[The Work] Photo rename failed', e); }
@@ -1066,8 +1244,12 @@ const Data = {
           if (parts[i] === oldName) { parts[i] = newName; changed = true; }
         }
         if (changed) {
-          const { error: upErr } = await sb.from(table).update({ [field]: parts.join(', ') }).eq('id', row.id);
-          if (upErr) console.warn('[The Work] Cascade update failed', table, field, upErr.message);
+          try {
+            if (table === 'articles') await twArticleMutation('PATCH', row.id, { [field]: parts.join(', ') });
+            else await twAdminMutation('videos', 'PATCH', row.id, { [field]: parts.join(', ') });
+          } catch (upErr) {
+            console.warn('[The Work] Cascade update failed', table, field, safeErrorText(upErr));
+          }
         }
       }
     } catch (e) { console.warn('[The Work] Cascade failed for ' + table + '.' + field, e); }
@@ -1079,15 +1261,14 @@ const Data = {
        first to fetch the name, then drop the photo so a future member with the
        same name cannot inherit it. */
     const { data: row } = await sb.from('board_members').select('name').eq('id', id).maybeSingle();
-    const { error } = await sb.from('board_members').delete().eq('id', id);
-    if (error) throw error;
+    await twAdminMutation('board-members', 'DELETE', id, null);
     if (row && row.name) {
-      await sb.from('board_photos').delete().eq('name', row.name);
+      await twAdminMutation('board-photos', 'DELETE', row.name, null);
     }
   },
   async listTrashed() {
     if (!sb) return JSON.parse(localStorage.getItem('tw_articles') || '[]').filter(a => a.deleted_at);
-    const { data, error } = await sb.from('articles').select('*').not('deleted_at', 'is', null).order('deleted_at', { ascending: false });
+    const { data, error } = await sb.from('articles').select(ADMIN_ARTICLE_COLUMNS).not('deleted_at', 'is', null).order('deleted_at', { ascending: false });
     if (error) return [];
     return data || [];
   },
@@ -1197,8 +1378,7 @@ const Data = {
       localStorage.setItem('tw_board_photos', JSON.stringify(map));
       return;
     }
-    const { error } = await sb.from('board_photos').upsert({ name, photo_url: url, updated: new Date().toISOString() });
-    if (error) throw error;
+    await twAdminMutation('board-photos', 'POST', null, { name, photo_url: url, updated: new Date().toISOString() });
   },
   async deleteBoardPhoto(name) {
     if (sb) twRequireRole('eb', 'dev');
@@ -1208,8 +1388,7 @@ const Data = {
       localStorage.setItem('tw_board_photos', JSON.stringify(map));
       return;
     }
-    const { error } = await sb.from('board_photos').delete().eq('name', name);
-    if (error) throw error;
+    await twAdminMutation('board-photos', 'DELETE', name, null);
   },
   async uploadBoardPhoto(blob) {
     if (sb) twRequireRole('eb', 'dev');
@@ -1234,7 +1413,7 @@ const Data = {
   },
   async listAllReleases() {
     if (!sb) return JSON.parse(localStorage.getItem('tw_releases') || '[]');
-    const { data, error } = await sb.from('issues').select('*').order('updated',{ascending:false});
+    const { data, error } = await sb.from('issues').select(ADMIN_RELEASE_COLUMNS).order('updated',{ascending:false});
     if (error) return [];
     return data || [];
   },
@@ -1247,8 +1426,7 @@ const Data = {
       localStorage.setItem('tw_releases', JSON.stringify(list));
       return release;
     }
-    const { data, error } = await sb.from('issues').upsert(release).select().single();
-    if (error) throw error;
+    const data = await twAdminMutation('releases', 'POST', null, release);
     return data;
   },
   async removeRelease(id) {
@@ -1258,12 +1436,11 @@ const Data = {
       localStorage.setItem('tw_releases', JSON.stringify(list));
       return;
     }
-    const { error } = await sb.from('issues').delete().eq('id', id);
-    if (error) throw error;
+    await twAdminMutation('releases', 'DELETE', id, null);
   },
   async listAllVideos() {
     if (!sb) return JSON.parse(localStorage.getItem('tw_videos') || '[]');
-    const { data, error } = await sb.from('videos').select('*').order('sort_order',{ascending:true});
+    const { data, error } = await sb.from('videos').select(ADMIN_VIDEO_COLUMNS).order('sort_order',{ascending:true});
     if (error) return [];
     return data || [];
   },
@@ -1280,8 +1457,7 @@ const Data = {
       localStorage.setItem('tw_videos', JSON.stringify(list));
       return video;
     }
-    const { data, error } = await sb.from('videos').upsert(video).select().single();
-    if (error) throw error;
+    const data = await twAdminMutation('videos', 'POST', null, video);
     return data;
   },
   async removeVideo(id) {
@@ -1290,8 +1466,7 @@ const Data = {
       localStorage.setItem('tw_videos', JSON.stringify(list));
       return;
     }
-    const { error } = await sb.from('videos').delete().eq('id', id);
-    if (error) throw error;
+    await twAdminMutation('videos', 'DELETE', id, null);
   },
   async listMemoriam() {
     if (!sb) return JSON.parse(localStorage.getItem('tw_memoriam') || '[]');
@@ -1307,8 +1482,7 @@ const Data = {
       localStorage.setItem('tw_memoriam', JSON.stringify(list));
       return item;
     }
-    const { data, error } = await sb.from('memoriam').upsert(item).select().single();
-    if (error) throw error;
+    const data = await twAdminMutation('memoriam', 'POST', null, item);
     return data;
   },
   async removeMemoriam(id) {
@@ -1318,8 +1492,7 @@ const Data = {
       localStorage.setItem('tw_memoriam', JSON.stringify(list));
       return;
     }
-    const { error } = await sb.from('memoriam').delete().eq('id', id);
-    if (error) throw error;
+    await twAdminMutation('memoriam', 'DELETE', id, null);
   }
 };
 
@@ -1929,6 +2102,13 @@ $('#burger').addEventListener('click', () => {
 $('#navSections').addEventListener('click', e => {
   if (e.target.tagName === 'A') setNavMenu(false);
 });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && $('#navSections')?.classList.contains('open')) setNavMenu(false);
+});
+const navDesktopQuery = window.matchMedia('(min-width:1141px)');
+const closeNavOnDesktop = e => { if (e.matches) setNavMenu(false); };
+if (navDesktopQuery.addEventListener) navDesktopQuery.addEventListener('change', closeNavOnDesktop);
+else if (navDesktopQuery.addListener) navDesktopQuery.addListener(closeNavOnDesktop);
 window.addEventListener('scroll', () => {
   $('#nav').classList.toggle('stuck', window.scrollY > 6);
   const h = document.documentElement.scrollHeight - window.innerHeight;
@@ -2244,13 +2424,12 @@ async function twPostNote() {
   btn.disabled = true;
   btn.textContent = 'Posting…';
   try {
-    const { error } = await sb.from('article_notes').insert({
+    await twAdminMutation('article-notes', 'POST', null, {
       article_id: editingId,
       author_id: session.user.id,
       author_email: session.user.email || '',
       body
     });
-    if (error) throw error;
     compose.value = '';
     twInvalidateNotesCache(editingId);
     await renderNotesPanel();
@@ -2267,8 +2446,7 @@ async function twDeleteNote(noteId) {
   if (!sb || !noteId) return;
   openConfirm('Delete note?', 'This note will be removed permanently.', async () => {
     try {
-      const { error } = await sb.from('article_notes').delete().eq('id', noteId);
-      if (error) throw error;
+      await twAdminMutation('article-notes', 'DELETE', noteId, null);
       twInvalidateNotesCache(editingId);
       await renderNotesPanel();
       toast('Note deleted');
@@ -2670,11 +2848,14 @@ function renderStoryPage(article) {
   main.innerHTML = `
     <article class="story-page">
       <div class="wrap story-page-inner">
-        <a class="story-back" href="/#/">← All stories</a>
+        <div class="story-back-row">
+          <a class="story-back" href="/#/">← All stories</a>
+          <a class="story-back story-back-site" href="/">Back to site →</a>
+        </div>
         <div class="story-category">${esc(CAT_LABELS[article.cat] || article.cat || 'Story')}</div>
         <h1>${esc(article.title)}</h1>
         ${article.excerpt ? `<p class="story-deck">${esc(article.excerpt)}</p>` : ''}
-        <div class="story-byline">${article.date ? esc(fmtDateLong(article.date)) : ''}${article.date && readTime ? ' · ' : ''}${readTime ? esc(readTime) + ' read' : ''}</div>
+        <div class="story-byline">${article.date ? esc(fmtDateLong(article.date)) : ''}${article.date && readTime ? ' | ' : ''}${readTime ? esc(readTime) + ' read' : ''}</div>
         ${renderStoryCredits(article)}
         ${article.thumbnail ? `<figure class="story-hero">${imgTag(article.thumbnail, [600, 1200], SIZES.hero, ' alt="" fetchpriority="high" decoding="async"')}</figure>` : ''}
         <div class="story-content">${renderArticleBody(article.body) || `<p>${esc(article.excerpt || '')}</p>`}</div>
@@ -2788,7 +2969,7 @@ function twRenderStoryNav(article, hostEl) {
                 : esc((CAT_LABELS[r.cat] || '?').charAt(0))}</div>
               <div class="related-info">
                 <div class="related-title">${esc(r.title)}</div>
-                <div class="related-meta">${esc(CAT_LABELS[r.cat] || r.cat || 'Story')} · ${esc(fmtDate(r.date))}</div>
+                <div class="related-meta">${esc(CAT_LABELS[r.cat] || r.cat || 'Story')}${PUBLIC_META_SEPARATOR}${esc(fmtDate(r.date))}</div>
               </div>
             </a>
           `).join('')}
@@ -2883,7 +3064,7 @@ function buildArticleCard(a) {
       <p class="article-excerpt">${esc(a.excerpt||(a.body||'').split('\n\n')[0]||'')}</p>
       <div class="article-foot">
         <span class="article-author">${esc(byline)}</span>
-        <span>${esc(fmtDate(a.date))}${a.read?' · '+esc(a.read):''}${a.views ? ' · '+esc(fmtViews(a.views)) : ''}</span>
+         <span>${esc(fmtDate(a.date))}${a.read ? PUBLIC_META_SEPARATOR + esc(a.read) : ''}</span>
       </div>
     </div>
     ${twSavedButtonHtml(a.id)}
@@ -2894,20 +3075,98 @@ function buildArticleCard(a) {
    Replaces the old lead-story slot. The visible slide advances on a timer;
    the circular ring inside each thumbnail fills over the same interval so the
    reader can see how long is left and which story is next. Pauses on hover,
-   on tab-blur, and disables itself entirely under prefers-reduced-motion. */
+   focus, and touch interaction, and disables itself under prefers-reduced-motion. */
 const TW_CAROUSEL = {
   duration: 5500,
   maxSlides: 5,
   /* Ring lives in a 64×64 viewBox, r=30, so circumference = 2π·30. */
   ringCircumference: 2 * Math.PI * 30
 };
-let twCarousel = { index: 0, timer: null, ringAnim: null, items: [], paused: false };
+let twCarousel = {
+  index: 0,
+  timer: null,
+  ringAnim: null,
+  items: [],
+  paused: false,
+  hovered: false,
+  focused: false,
+  touchPaused: false,
+  touchResumeTimer: null,
+  playOverride: false
+};
 let twCarouselMotionQuery = null;
 let twCarouselMotionListenerReady = false;
 
 function twCarouselPrefersReducedMotion() {
   if (!twCarouselMotionQuery) twCarouselMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
   return twCarouselMotionQuery.matches;
+}
+
+function twCarouselCanAutoplay() {
+  return twCarousel.items.length > 1 &&
+    !twCarousel.paused &&
+    (!twCarousel.hovered || twCarousel.playOverride) &&
+    (!twCarousel.focused || twCarousel.playOverride) &&
+    !twCarousel.touchPaused &&
+    !document.hidden &&
+    !twCarouselPrefersReducedMotion();
+}
+
+function twCarouselUpdatePauseButton() {
+  const root = document.getElementById('twCarousel');
+  const button = root && root.querySelector('.tw-carousel-pause');
+  if (!button) return;
+
+  const reduced = twCarouselPrefersReducedMotion();
+  const unavailable = reduced || twCarousel.items.length < 2;
+  const paused = twCarousel.paused;
+  const label = unavailable
+    ? (reduced ? 'Autoplay disabled because reduced motion is enabled' : 'Autoplay unavailable for one featured story')
+    : (paused ? 'Play featured stories' : 'Pause featured stories');
+
+  button.hidden = twCarousel.items.length < 2;
+  button.disabled = unavailable;
+  button.setAttribute('aria-disabled', String(unavailable));
+  button.setAttribute('aria-pressed', unavailable ? 'false' : String(paused));
+  button.setAttribute('aria-label', label);
+  button.title = label;
+  button.dataset.state = reduced ? 'reduced' : paused ? 'paused' : 'playing';
+  button.innerHTML = paused && !unavailable
+    ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7V5z"></path></svg><span class="sr-only">Play featured stories</span>'
+    : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"></path></svg><span class="sr-only">Pause featured stories</span>';
+}
+
+function twCarouselClearTouchTimer() {
+  if (twCarousel.touchResumeTimer) {
+    clearTimeout(twCarousel.touchResumeTimer);
+    twCarousel.touchResumeTimer = null;
+  }
+}
+
+function twCarouselPauseForTouch() {
+  twCarousel.touchPaused = true;
+  twCarousel.playOverride = false;
+  twCarouselClearTouchTimer();
+  twCarouselClearTimer();
+}
+
+function twCarouselScheduleTouchResume() {
+  twCarouselClearTouchTimer();
+  twCarousel.touchResumeTimer = setTimeout(() => {
+    twCarousel.touchPaused = false;
+    twCarousel.touchResumeTimer = null;
+    twCarouselResumeIfAllowed();
+  }, 3200);
+}
+
+function twCarouselResumeIfAllowed() {
+  twCarouselUpdatePauseButton();
+  if (!twCarouselCanAutoplay()) {
+    twCarouselClearTimer();
+    return;
+  }
+  twCarouselSetActive(twCarousel.index, { animate: true });
+  twCarouselScheduleNext();
 }
 
 function twCarouselApplyMotionPreference() {
@@ -2928,12 +3187,12 @@ function twCarouselApplyMotionPreference() {
       el.style.animation = reduced ? 'none' : '';
     });
   }
+  twCarouselUpdatePauseButton();
   if (reduced) {
     twCarouselClearTimer();
     if (root) twCarouselSetActive(twCarousel.index, { animate: false });
-  } else if (root && twCarousel.items.length > 1 && !twCarousel.paused && !document.hidden) {
-    twCarouselSetActive(twCarousel.index, { animate: false });
-    twCarouselScheduleNext();
+  } else if (root && twCarousel.items.length > 1) {
+    twCarouselResumeIfAllowed();
   }
 }
 
@@ -2952,6 +3211,10 @@ function twBuildCarousel(items) {
   twCarouselStop();
   twCarousel.index = 0;
   twCarousel.paused = false;
+  twCarousel.hovered = false;
+  twCarousel.focused = false;
+  twCarousel.touchPaused = false;
+  twCarousel.playOverride = false;
   twCarousel.items = (items || []).slice(0, TW_CAROUSEL.maxSlides);
   if (!twCarousel.items.length) { root.style.display = 'none'; return; }
   root.style.display = '';
@@ -2971,7 +3234,7 @@ function twBuildCarousel(items) {
           <span class="tw-slide-cat">${esc(cat)}</span>
           <h2 class="tw-slide-title"><a data-story-link href="${esc(storyUrl(a))}">${esc(a.title)}</a></h2>
           ${a.excerpt ? `<p class="tw-slide-excerpt">${esc(a.excerpt)}</p>` : ''}
-          <div class="tw-slide-meta">By ${esc(byline)} · ${esc(fmtDateLong(a.date))}</div>
+           <div class="tw-slide-meta">By ${esc(byline)}${PUBLIC_META_SEPARATOR}${esc(fmtDateLong(a.date))}</div>
         </div>
       </div>`;
   }).join('');
@@ -3001,6 +3264,25 @@ function twBuildCarousel(items) {
     thumbs.style.display = 'none';
   }
 
+  const pauseButton = root.querySelector('.tw-carousel-pause');
+  if (pauseButton && pauseButton.dataset.carouselPauseBound !== 'true') {
+    pauseButton.dataset.carouselPauseBound = 'true';
+    pauseButton.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (pauseButton.disabled) return;
+      twCarousel.paused = !twCarousel.paused;
+      twCarousel.playOverride = !twCarousel.paused;
+      if (twCarousel.paused) {
+        twCarouselClearTimer();
+      } else {
+        twCarousel.touchPaused = false;
+        twCarouselClearTouchTimer();
+        twCarouselResumeIfAllowed();
+      }
+      twCarouselUpdatePauseButton();
+    });
+  }
+
   root.querySelectorAll('.tw-carousel-arrow').forEach(btn => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -3015,29 +3297,62 @@ function twBuildCarousel(items) {
     });
   });
 
-  /* Swipe gestures for touch. passive:true so vertical page scroll still
-     works; horizontal swipes with |dx| > |dy| and a minimum distance win. */
-  let tStartX = 0, tStartY = 0, tStartT = 0, tTracking = false;
-  root.addEventListener('touchstart', (e) => {
-    if (!e.touches || e.touches.length !== 1) return;
-    tStartX = e.touches[0].clientX;
-    tStartY = e.touches[0].clientY;
-    tStartT = Date.now();
-    tTracking = true;
-  }, { passive: true });
-  root.addEventListener('touchend', (e) => {
-    if (!tTracking) return;
-    tTracking = false;
-    const t = e.changedTouches && e.changedTouches[0];
-    if (!t) return;
-    const dx = t.clientX - tStartX;
-    const dy = t.clientY - tStartY;
-    const dt = Date.now() - tStartT;
-    if (dt > 700) return;                    // too slow — probably a scroll
-    if (Math.abs(dx) < 40) return;           // too short
-    if (Math.abs(dy) > Math.abs(dx)) return; // vertical — let the page scroll
-    twCarouselGo(twCarousel.index + (dx < 0 ? 1 : -1));
-  }, { passive: true });
+  if (root.dataset.carouselInteractionsBound !== 'true') {
+    root.dataset.carouselInteractionsBound = 'true';
+    root.addEventListener('mouseenter', () => {
+      twCarousel.hovered = true;
+      twCarousel.playOverride = false;
+      twCarouselClearTimer();
+    });
+    root.addEventListener('mouseleave', () => {
+      twCarousel.hovered = false;
+      twCarousel.playOverride = false;
+      twCarouselResumeIfAllowed();
+    });
+    root.addEventListener('focusin', () => {
+      twCarousel.focused = true;
+      twCarousel.playOverride = false;
+      twCarouselClearTimer();
+    });
+    root.addEventListener('focusout', (e) => {
+      if (e.relatedTarget && root.contains(e.relatedTarget)) return;
+      twCarousel.focused = false;
+      twCarousel.playOverride = false;
+      twCarouselResumeIfAllowed();
+    });
+
+    /* Swipe gestures for touch. passive:true so vertical page scroll still
+       works; horizontal swipes with |dx| > |dy| and a minimum distance win. */
+    let tStartX = 0, tStartY = 0, tStartT = 0, tTracking = false;
+    root.addEventListener('touchstart', (e) => {
+      if (!e.touches || e.touches.length !== 1) return;
+      twCarouselPauseForTouch();
+      tStartX = e.touches[0].clientX;
+      tStartY = e.touches[0].clientY;
+      tStartT = Date.now();
+      tTracking = true;
+    }, { passive: true });
+    root.addEventListener('touchend', (e) => {
+      if (!tTracking) return;
+      tTracking = false;
+      const t = e.changedTouches && e.changedTouches[0];
+      if (!t) {
+        twCarouselScheduleTouchResume();
+        return;
+      }
+      const dx = t.clientX - tStartX;
+      const dy = t.clientY - tStartY;
+      const dt = Date.now() - tStartT;
+      if (dt <= 700 && Math.abs(dx) >= 40 && Math.abs(dy) <= Math.abs(dx)) {
+        twCarouselGo(twCarousel.index + (dx < 0 ? 1 : -1));
+      }
+      twCarouselScheduleTouchResume();
+    }, { passive: true });
+    root.addEventListener('touchcancel', () => {
+      tTracking = false;
+      twCarouselScheduleTouchResume();
+    }, { passive: true });
+  }
 
   /* Reduced-motion readers get a static carousel: no autoplay, progress
      animation, or Ken Burns transform. */
@@ -3052,10 +3367,11 @@ function twCarouselClearTimer() {
 }
 
 function twCarouselScheduleNext() {
-  twCarouselClearTimer();
-  if (twCarousel.paused || document.hidden) return;
-  if (twCarouselPrefersReducedMotion()) return;
-  if (twCarousel.items.length < 2) return;
+  if (twCarousel.timer) {
+    clearTimeout(twCarousel.timer);
+    twCarousel.timer = null;
+  }
+  if (!twCarouselCanAutoplay()) return;
   twCarousel.timer = setTimeout(() => {
     twCarouselGo(twCarousel.index + 1);
   }, TW_CAROUSEL.duration);
@@ -3099,7 +3415,7 @@ function twCarouselSetActive(index, opts) {
     activeRing.style.strokeDashoffset = '0';
     return;
   }
-  const shouldAnimate = opts.animate !== false && !twCarouselPrefersReducedMotion();
+  const shouldAnimate = opts.animate !== false && twCarouselCanAutoplay();
   activeRing.style.strokeDashoffset = shouldAnimate ? '100' : '0';
   if (shouldAnimate && typeof activeRing.animate === 'function') {
     try {
@@ -3114,10 +3430,13 @@ function twCarouselSetActive(index, opts) {
   }
 }
 
-function twCarouselStop() { twCarouselClearTimer(); }
+function twCarouselStop() {
+  twCarouselClearTimer();
+  twCarouselClearTouchTimer();
+}
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) twCarouselClearTimer();
-  else twCarouselScheduleNext();
+  else twCarouselResumeIfAllowed();
 });
 
 function readServerHomeData() {
@@ -3135,14 +3454,27 @@ function readServerHomeData() {
   }
 }
 
+function splitHomeStories(list) {
+  const source = Array.isArray(list) ? list : [];
+  const carouselCount = Math.min(TW_CAROUSEL.maxSlides, Math.max(1, Math.ceil(source.length / 2)));
+  return {
+    carouselItems: source.slice(0, carouselCount),
+    sidebar: source.slice(carouselCount, carouselCount + 6)
+  };
+}
+
 async function renderHome(options) {
   const initial = options && Array.isArray(options.initial) ? options.initial : null;
   const fpGrid = $('#frontpageGrid');
-  if (!initial) fpGrid.innerHTML = twSkelHome();
+  if (!initial && !appCache.publishedArticles) fpGrid.innerHTML = twSkelHome();
 
   let published = [];
   try {
-    published = initial || await Data.listPublished();
+    /* The Worker intentionally omits status from HOME_COLUMNS. Reconstruct the
+       invariant locally before sharing hydrated rows with the existing story,
+       related-article, and view-counter code paths. */
+    const hydrated = initial ? initial.map(article => ({ ...article, status: 'published' })) : null;
+    published = hydrated || await Data.listPublished();
   } catch (err) {
     twShowError(fpGrid, 'Could not load stories.', () => renderHome());
     return;
@@ -3219,8 +3551,7 @@ async function renderHome(options) {
      The section previews claim a small, fresh set of stories before the
      remaining grid is built, so one story is not repeated across every
      homepage treatment. */
-  const carouselItems = list.slice(0, 5);
-  const sidebar = list.slice(5, 11); // This gives exactly 6 items
+  const { carouselItems, sidebar } = splitHomeStories(list);
   const previewIds = new Set([...carouselItems, ...sidebar].map(a => String(a.id)));
   const previewPlan = [];
 
@@ -3250,13 +3581,16 @@ async function renderHome(options) {
       <div class="sidebar-item-content">
         <span class="sidebar-item-cat">${esc(CAT_LABELS[a.cat]||a.cat)}</span>
         <a class="sidebar-item-title" data-story-link href="${esc(storyUrl(a))}">${esc(a.title)}</a>
-        <div class="sidebar-item-meta">${esc(a.author||'Staff')} · ${esc(fmtDate(a.date))}${a.views ? ' · ' + esc(fmtViews(a.views)) : ''}</div>
+         <div class="sidebar-item-meta">${esc(a.author||'Staff')}${PUBLIC_META_SEPARATOR}${esc(fmtDate(a.date))}</div>
       </div>
     </div>
   `).join('');
 
   fpGrid.innerHTML = `
     <div class="tw-carousel" id="twCarousel" role="region" aria-roledescription="carousel" aria-label="Featured stories">
+      <button class="tw-carousel-pause" type="button" aria-label="Pause featured stories" aria-pressed="false" title="Pause featured stories">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"></path></svg>
+      </button>
       <div class="tw-carousel-track"></div>
       <button class="tw-carousel-arrow prev" type="button" aria-label="Previous story">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
@@ -3267,7 +3601,7 @@ async function renderHome(options) {
       <div class="tw-carousel-thumbs" role="tablist" aria-label="Choose story"></div>
     </div>
     <aside>
-      <div class="sidebar-section-title">Latest <span>· ${published.length} total</span></div>
+       <div class="sidebar-section-title">Latest</div>
       <div class="sidebar-list">${sidebarHtml || '<p style="color:var(--ink-3);font-family:var(--sans);font-size:.85rem">No other stories yet.</p>'}</div>
     </aside>
   `;
@@ -3422,6 +3756,245 @@ async function renderReleasesPreview() {
   wireReleaseCards(grid);
 }
 
+let aboutReleaseState = { items: [], index: 0, ready: false, scrollFrame: 0 };
+let aboutReleasePromise = null;
+
+function aboutReleaseStatus(text) {
+  const status = document.getElementById('aboutReleaseStatus');
+  if (status) status.textContent = text || '';
+}
+
+function aboutReleaseMeta(issue) {
+  return [issue.volume || '', issue.issue_date ? fmtDate(issue.issue_date) : ''].filter(Boolean).join(PUBLIC_META_SEPARATOR);
+}
+
+function aboutReleaseCardHtml(issue, index, clone, slot) {
+  const cover = issue.cover_url
+    ? imgTag(issue.cover_url, [240, 480], '196px', ` alt="${esc(issue.title || 'Release cover')}" loading="lazy" decoding="async"`)
+    : `<span class="about-release-cover-fallback">${esc((issue.title || '?').charAt(0))}</span>`;
+  return `<button class="about-release-card" type="button" role="option" aria-selected="false" data-about-release-index="${index}" data-about-release-clone="${clone || 'real'}" data-about-release-slot="${slot}" aria-label="${esc(issue.title || 'Release')}" tabindex="-1">
+    <span class="about-release-cover">${cover}</span>
+    <span class="about-release-card-title">${esc(issue.title || 'Untitled release')}</span>
+    <span class="about-release-card-meta">${esc(aboutReleaseMeta(issue))}</span>
+  </button>`;
+}
+
+function aboutReleaseRenderCards() {
+  const track = document.getElementById('aboutReleaseTrack');
+  if (!track) return;
+  const items = aboutReleaseState.items;
+  if (!items.length) return;
+  const cards = [
+    { issue: items[items.length - 1], index: items.length - 1, clone: 'leading' },
+    ...items.map((issue, index) => ({ issue, index, clone: 'real' })),
+    { issue: items[0], index: 0, clone: 'trailing' }
+  ];
+  track.innerHTML = cards.map(({ issue, index, clone }, slot) => aboutReleaseCardHtml(issue, index, clone, slot)).join('');
+  track.querySelectorAll('[data-about-release-index]').forEach(card => {
+    card.addEventListener('click', () => {
+      const index = Number(card.dataset.aboutReleaseIndex);
+      const issue = aboutReleaseState.items[index];
+      if (!issue || !issue.id) return;
+      /* Every visible cover is a real release link. Selecting a side preview
+         and opening its reader happen in one click; browsing remains available
+         through drag, swipe, wheel, and the arrow controls. */
+      aboutReleaseSetActive(index);
+      releases = aboutReleaseState.items.slice();
+      openReader(issue.id);
+    });
+  });
+}
+
+function aboutReleaseApplyClasses() {
+  const track = document.getElementById('aboutReleaseTrack');
+  if (!track) return;
+  const activeIndex = aboutReleaseState.index;
+  const lastIndex = aboutReleaseState.items.length - 1;
+  track.querySelectorAll('[data-about-release-index]').forEach(card => {
+    const cardIndex = Number(card.dataset.aboutReleaseIndex);
+    const clone = card.dataset.aboutReleaseClone;
+    const active = clone === 'real' && cardIndex === activeIndex;
+    const side = !active && (
+      (clone === 'real' && (cardIndex === activeIndex - 1 || cardIndex === activeIndex + 1)) ||
+      (clone === 'leading' && activeIndex === 0) ||
+      (clone === 'trailing' && activeIndex === lastIndex)
+    );
+    card.classList.toggle('active', active);
+    card.classList.toggle('side', side);
+    card.classList.toggle('remote', !active && !side);
+    card.setAttribute('aria-selected', String(active));
+    card.title = 'Open release reader';
+    card.tabIndex = active ? 0 : -1;
+  });
+}
+
+function aboutReleaseScrollToCard(card, behavior) {
+  const viewport = document.getElementById('aboutReleaseViewport');
+  if (!viewport || !card) return;
+  const left = Math.max(0, card.offsetLeft - (viewport.clientWidth - card.offsetWidth) / 2);
+  viewport.scrollTo({ left, behavior: behavior || 'auto' });
+}
+
+function aboutReleaseSetActive(index, options) {
+  const items = aboutReleaseState.items;
+  if (!items.length) return;
+  const opts = options || {};
+  const next = Math.max(0, Math.min(index, items.length - 1));
+  aboutReleaseState.index = next;
+  const track = document.getElementById('aboutReleaseTrack');
+  const viewport = document.getElementById('aboutReleaseViewport');
+  if (!track) return;
+  aboutReleaseState.index = Math.max(0, Math.min(next, items.length - 1));
+  aboutReleaseApplyClasses();
+  const prev = document.getElementById('aboutReleasePrev');
+  const nextButton = document.getElementById('aboutReleaseNext');
+  if (prev) prev.disabled = aboutReleaseState.index <= 0;
+  if (nextButton) nextButton.disabled = aboutReleaseState.index >= items.length - 1;
+  const caption = document.getElementById('aboutReleaseCaption');
+  if (caption) {
+    const issue = items[aboutReleaseState.index];
+    caption.innerHTML = `<strong>${esc(issue.title || 'Untitled release')}</strong>${aboutReleaseMeta(issue) ? PUBLIC_META_SEPARATOR + esc(aboutReleaseMeta(issue)) : ''}`;
+  }
+  if (!opts.skipScroll) {
+    const activeCard = track.querySelector(`[data-about-release-clone="real"][data-about-release-index="${aboutReleaseState.index}"]`);
+    if (activeCard) aboutReleaseScrollToCard(activeCard, window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
+  }
+}
+
+function aboutReleaseWire() {
+  const viewport = document.getElementById('aboutReleaseViewport');
+  const track = document.getElementById('aboutReleaseTrack');
+  const prev = document.getElementById('aboutReleasePrev');
+  const next = document.getElementById('aboutReleaseNext');
+  if (!viewport || !track || !prev || !next) return;
+  prev.addEventListener('click', () => aboutReleaseSetActive(aboutReleaseState.index - 1));
+  next.addEventListener('click', () => aboutReleaseSetActive(aboutReleaseState.index + 1));
+  viewport.addEventListener('keydown', event => {
+    if (event.key === 'ArrowLeft') { event.preventDefault(); aboutReleaseSetActive(aboutReleaseState.index - 1); }
+    if (event.key === 'ArrowRight') { event.preventDefault(); aboutReleaseSetActive(aboutReleaseState.index + 1); }
+  });
+  let wheelDelta = 0;
+  let wheelLockedUntil = 0;
+  viewport.addEventListener('wheel', event => {
+    const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+    if (Math.abs(delta) < 1) return;
+    event.preventDefault();
+    if (Date.now() < wheelLockedUntil) return;
+    wheelDelta += delta;
+    if (Math.abs(wheelDelta) < 12) return;
+    const direction = wheelDelta > 0 ? 1 : -1;
+    wheelDelta = 0;
+    wheelLockedUntil = Date.now() + 560;
+    aboutReleaseSetActive(aboutReleaseState.index + direction);
+  }, { passive: false });
+
+  let dragStartX = 0;
+  let dragStartScroll = 0;
+  let dragging = false;
+  let dragPointerId = null;
+  let suppressClick = false;
+  viewport.addEventListener('pointerdown', event => {
+    if (event.pointerType !== 'mouse' || event.button !== 0) return;
+    dragging = true;
+    dragPointerId = event.pointerId;
+    suppressClick = false;
+    dragStartX = event.clientX;
+    dragStartScroll = viewport.scrollLeft;
+  });
+  viewport.addEventListener('pointermove', event => {
+    if (!dragging || event.pointerId !== dragPointerId || event.buttons !== 1) return;
+    const dx = event.clientX - dragStartX;
+    if (Math.abs(dx) > 6) {
+      suppressClick = true;
+      /* Capture only after the pointer has moved far enough to be a drag.
+         Capturing on pointerdown retargets a normal button click to the
+         viewport, so the active release card never receives its click. */
+      viewport.setPointerCapture?.(event.pointerId);
+    }
+    if (suppressClick) viewport.scrollLeft = dragStartScroll - dx;
+  });
+  viewport.addEventListener('pointerup', event => {
+    if (!dragging || event.pointerId !== dragPointerId) return;
+    dragging = false;
+    if (viewport.hasPointerCapture?.(event.pointerId)) viewport.releasePointerCapture(event.pointerId);
+    dragPointerId = null;
+  });
+  viewport.addEventListener('pointercancel', event => {
+    if (event.pointerId !== dragPointerId) return;
+    dragging = false;
+    if (viewport.hasPointerCapture?.(event.pointerId)) viewport.releasePointerCapture(event.pointerId);
+    dragPointerId = null;
+  });
+  viewport.addEventListener('click', event => {
+    if (!suppressClick) return;
+    event.preventDefault();
+    event.stopPropagation();
+    suppressClick = false;
+  }, true);
+
+  viewport.addEventListener('scroll', () => {
+    if (aboutReleaseState.scrollFrame) return;
+    aboutReleaseState.scrollFrame = requestAnimationFrame(() => {
+      aboutReleaseState.scrollFrame = 0;
+      const cards = [...viewport.querySelectorAll('[data-about-release-index]')];
+      if (!cards.length) return;
+      const center = viewport.getBoundingClientRect().left + viewport.clientWidth / 2;
+      let nearest = cards[0];
+      let distance = Infinity;
+      cards.forEach(card => {
+        const box = card.getBoundingClientRect();
+        const current = Math.abs((box.left + box.width / 2) - center);
+        if (current < distance) { distance = current; nearest = card; }
+      });
+      const index = Number(nearest.dataset.aboutReleaseIndex);
+      if (index !== aboutReleaseState.index) aboutReleaseSetActive(index, { skipScroll: true });
+      if (nearest.dataset.aboutReleaseClone !== 'real') {
+        requestAnimationFrame(() => {
+          const real = track.querySelector(`[data-about-release-clone="real"][data-about-release-index="${index}"]`);
+          if (real) aboutReleaseScrollToCard(real, 'auto');
+        });
+      }
+    });
+  }, { passive: true });
+}
+
+async function renderAboutReleaseCarousel() {
+  const root = document.getElementById('aboutReleaseCarousel');
+  if (!root || aboutReleaseState.ready) return;
+  root.hidden = false;
+  aboutReleaseStatus('Loading releases…');
+  let list;
+  try {
+    if (!sb) {
+      list = JSON.parse(localStorage.getItem('tw_releases') || '[]').filter(issue => issue.status === 'published');
+    } else {
+      list = await Data.publicResource('releases');
+    }
+  } catch (_) {
+    aboutReleaseStatus('Could not load releases.');
+    return;
+  }
+  aboutReleaseState.items = Array.isArray(list) ? list.filter(issue => issue && (issue.cover_url || issue.title)) : [];
+  releases = aboutReleaseState.items.slice();
+  if (!aboutReleaseState.items.length) {
+    aboutReleaseStatus('No public releases yet.');
+    return;
+  }
+  aboutReleaseState.ready = true;
+  aboutReleaseState.index = 0;
+  aboutReleaseStatus('');
+  aboutReleaseRenderCards();
+  aboutReleaseWire();
+  aboutReleaseSetActive(0);
+}
+
+function ensureAboutReleases() {
+  if (!document.getElementById('aboutReleaseCarousel') || aboutReleasePromise) return;
+  aboutReleasePromise = renderAboutReleaseCarousel().finally(() => {
+    aboutReleasePromise = null;
+  });
+}
+
 function releaseCardHtml(issue) {
   const cover = issue.cover_url || '';
   const coverHtml = cover
@@ -3437,7 +4010,7 @@ function releaseCardHtml(issue) {
       </div>
       <div class="release-info">
         <h3>${esc(issue.title)}</h3>
-        <div class="release-meta">${esc(issue.volume || '')}${issue.volume && issue.issue_date ? ' · ' : ''}${esc(fmtDate(issue.issue_date))}</div>
+        <div class="release-meta">${esc(issue.volume || '')}${issue.volume && issue.issue_date ? PUBLIC_META_SEPARATOR : ''}${esc(fmtDate(issue.issue_date))}</div>
         ${prov ? `<div style="margin-top:6px"><span class="platform-tag">${esc(PROVIDERS[prov].label)}</span></div>` : ''}
         <div class="release-open-hint">Open reader →</div>
       </div>
@@ -3526,7 +4099,7 @@ async function renderVideosPage() {
         </div>
         <div class="video-body">
           <h3>${esc(v.title)}</h3>
-          ${credits.length ? `<div class="video-credits">${credits.join(' · ')}</div>` : ''}
+          ${credits.length ? `<div class="video-credits">${credits.join(PUBLIC_META_SEPARATOR)}</div>` : ''}
         </div>
       </div>`;
   }).join('');
@@ -3603,7 +4176,7 @@ function openReader(releaseId) {
   if (!embed) { toast('No flipbook for this release yet', true); return; }
   lastFocused = document.activeElement;
   $('#readerTitle').textContent = issue.title || 'Release';
-  $('#readerSub').textContent = (issue.volume ? issue.volume + ' · ' : '') + fmtDate(issue.issue_date);
+  $('#readerSub').textContent = (issue.volume ? issue.volume + PUBLIC_META_SEPARATOR : '') + fmtDate(issue.issue_date);
   const ext = $('#readerExtLink');
   ext.classList.remove('show');
   ext.href = '#';
@@ -3855,7 +4428,7 @@ async function openBoardProfile(name) {
   $('#bpName').textContent = member.name;
   $('#bpRole').textContent = member.role;
   if (member.program && member.program !== '—') {
-    $('#bpGroup').textContent = member.group + ' · ' + member.program;
+    $('#bpGroup').textContent = member.group + PUBLIC_META_SEPARATOR + member.program;
   } else {
     $('#bpGroup').textContent = member.group;
   }
@@ -3892,14 +4465,14 @@ async function openBoardProfile(name) {
   } else {
     $('#bpBody').innerHTML = sections.map(sec => `
       <div class="bp-section">
-        <div class="bp-section-title">${esc(sec.label)} <span class="bp-section-count">· ${sec.items.length}</span></div>
+        <div class="bp-section-title">${esc(sec.label)} <span class="bp-section-count">| ${sec.items.length}</span></div>
         ${sec.items.map(a => {
           const isVideo = sec.isVideo;
           const thumbSrc = isVideo ? (a.thumbnail_url || youtubeThumb(a)) : a.thumbnail;
           const thumbHtml = thumbSrc ? imgTag(thumbSrc, [480, 960], SIZES.modal, ' alt="" decoding="async"') : esc(((isVideo ? a.title : (CAT_LABELS[a.cat]||'?'))||'?').charAt(0));
           const metaText = isVideo
-            ? 'Video · ' + esc(fmtDate(a.published || a.updated))
-            : esc(CAT_LABELS[a.cat]||a.cat) + ' · ' + esc(fmtDate(a.date));
+            ? 'Video' + PUBLIC_META_SEPARATOR + esc(fmtDate(a.published || a.updated))
+            : esc(CAT_LABELS[a.cat]||a.cat) + PUBLIC_META_SEPARATOR + esc(fmtDate(a.date));
           return `
             <div class="bp-article" ${isVideo ? `data-video-id="${esc(a.id)}"` : `data-article-id="${esc(a.id)}"`}>
               <div class="bp-article-thumb">${thumbHtml}</div>
@@ -3965,7 +4538,7 @@ function twRenderRelated(a) {
           <div class="related-thumb">${r.thumbnail ? imgTag(r.thumbnail, [160], '', ' alt="" loading="lazy" decoding="async"') : esc((CAT_LABELS[r.cat]||'?').charAt(0))}</div>
           <div class="related-info">
             <div class="related-title">${esc(r.title)}</div>
-            <div class="related-meta">${esc(r.author || 'Staff')} · ${esc(fmtDate(r.date))}</div>
+            <div class="related-meta">${esc(r.author || 'Staff')}${PUBLIC_META_SEPARATOR}${esc(fmtDate(r.date))}</div>
           </div>
         </div>
       `).join('')}
@@ -4209,7 +4782,7 @@ async function openArticle(id) {
     <div class="modal-credits">
       ${creditLines.map(c => `<div class="modal-credit-row"><span class="modal-credit-label">${esc(c.label)}</span><span class="modal-credit-value">${esc(c.value)}</span></div>`).join('')}
     </div>
-    ${metaBits.length ? `<div style="width:100%;font-size:.72rem;color:var(--ink-4);margin-top:10px">${esc(metaBits.join(' · '))}</div>` : ''}
+    ${metaBits.length ? `<div style="width:100%;font-size:.72rem;color:var(--ink-4);margin-top:10px">${esc(metaBits.join(PUBLIC_META_SEPARATOR))}</div>` : ''}
   `;
 
   const letter = esc((CAT_LABELS[a.cat]||'?').charAt(0));
@@ -5453,14 +6026,14 @@ async function bulkUpdate(status) {
     return;
   }
   try {
-    const { error } = await sb.from('articles').update({
+    const update = {
       status,
       updated: new Date().toISOString(),
       /* Bulk publish / draft-change counts as an edit for attribution
          purposes, so the admin table shows who performed it. */
       last_edited_by: twGetEffectiveEditor() || ''
-    }).in('id', ids);
-    if (error) throw error;
+    };
+    await twArticleBatchMutation(ids, update);
     appCache.publishedArticles = null;
     appCache.allArticles = null;
     selectedIds.clear();
@@ -5482,8 +6055,8 @@ async function bulkDelete() {
         list.forEach(item => { if (ids.includes(item.id)) item.deleted_at = new Date().toISOString(); });
         localStorage.setItem('tw_articles', JSON.stringify(list));
       } else {
-        const { error } = await sb.from('articles').update({ deleted_at: new Date().toISOString() }).in('id', ids);
-        if (error) throw error;
+        const update = { deleted_at: new Date().toISOString() };
+        await twArticleBatchMutation(ids, update);
       }
       appCache.publishedArticles = null;
       appCache.allArticles = null;
@@ -5565,30 +6138,33 @@ function twWirePrefetch(container) {
     el.addEventListener('pointerenter', () => {
       const img = el.querySelector('img[src]');
       if (img) twPrefetchImage(img.getAttribute('src'));
-      const id = el.getAttribute('data-article-id') || el.getAttribute('data-video-id') || el.getAttribute('data-release-id');
-      if (!id) return;
-      const list = el.classList.contains('video-card') ? (window.__videosCache || []) : articles;
-      const item = Array.isArray(list) ? list.find(x => String(x.id) === String(id)) : null;
-      /* Route the prefetch through imgUrl() so it hits the same-origin
-         /api/image-proxy (Cloudflare-cached) instead of going straight
-         to Supabase Storage. Before this fix, hovering a card fetched
-         the raw full-resolution upload from Supabase - measured 91 to
-         284 kB per hover, versus ~15-30 kB through the proxy. This was
-         the biggest single source of leaked cached egress. */
-      if (item && item.thumbnail) twPrefetchImage(imgUrl(item.thumbnail, 400));
-      if (item && item.thumbnail_url) twPrefetchImage(imgUrl(item.thumbnail_url, 400));
     }, { passive: true });
   });
 }
 
 // ---------- Save for later ----------
+let twSavedCache = null;
 function twGetSaved() {
-  try { return JSON.parse(localStorage.getItem('tw_saved') || '[]'); } catch(e) { return []; }
+  if (Array.isArray(twSavedCache)) return twSavedCache;
+  try {
+    const parsed = JSON.parse(localStorage.getItem('tw_saved') || '[]');
+    twSavedCache = Array.isArray(parsed) ? parsed : [];
+  } catch(e) {
+    twSavedCache = [];
+  }
+  return twSavedCache;
 }
 function twSetSaved(list) {
-  try { localStorage.setItem('tw_saved', JSON.stringify(list)); } catch(e) {}
+  twSavedCache = Array.isArray(list) ? list : [];
+  try { localStorage.setItem('tw_saved', JSON.stringify(twSavedCache)); } catch(e) {}
   twUpdateSavedUI();
 }
+window.addEventListener('storage', event => {
+  if (event.key === 'tw_saved') {
+    twSavedCache = null;
+    twUpdateSavedUI();
+  }
+});
 function twIsSaved(id) { return twGetSaved().indexOf(id) !== -1; }
 function twToggleSaved(id) {
   const list = twGetSaved();
@@ -6170,8 +6746,6 @@ function resetCreditPickers() {
      recomputes it; #fRead is readonly, so it cannot drift out of sync
      with the text. */
   body.addEventListener('input', () => {
-    const readEl = document.getElementById('fRead');
-    if (readEl) readEl.value = estimateReadTime(body.value);
     updateWordMeter();
   });
 })();
@@ -6552,7 +7126,7 @@ $('#articleForm').addEventListener('submit', async e => {
        committed). The DB trigger keeps only the newest 20 per article. */
     try {
       const snapshot = twBuildRevisionSnapshot(payload);
-      await sb.from('article_revisions').insert({
+      await twAdminMutation('article-revisions', 'POST', null, {
         article_id: payload.id,
         snapshot,
         saved_by: editorName || '',
@@ -6878,10 +7452,7 @@ async function saveUserBylineNames(id) {
   const btn = document.querySelector(`[data-user-save="${id}"]`);
   if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
   try {
-    const { error } = await sb.from('profiles')
-      .update({ byline_names: names, updated: new Date().toISOString() })
-      .eq('id', id);
-    if (error) throw error;
+    await twAdminMutation('profiles', 'PATCH', id, { byline_names: names, updated: new Date().toISOString() });
     toast('Byline names saved');
     /* If the signed-in user just edited their own row, reload the role so
        articleMatchesMe() picks up the new list without a refresh. */
@@ -7116,9 +7687,9 @@ $$('.subcat-tab').forEach(tab => {
 });
 $$('.sort-tab').forEach(tab => {
   tab.addEventListener('click', () => {
-    $$('.sort-tab').forEach(t => { t.classList.remove('active'); t.setAttribute('aria-selected','false'); });
+    $$('.sort-tab').forEach(t => { t.classList.remove('active'); t.setAttribute('aria-pressed','false'); });
     tab.classList.add('active');
-    tab.setAttribute('aria-selected','true');
+    tab.setAttribute('aria-pressed','true');
     homeSort = tab.dataset.sort;
     renderHome();
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -7240,6 +7811,7 @@ async function route() {
     ensureReleasesPreview();
   }
   else if (routeName === 'releases') await renderReleasesPage();
+  else if (routeName === 'about') ensureAboutReleases();
   else if (routeName === 'videos') await renderVideosPage();
   else if (routeName === 'memoriam') await renderMemoriamPage();
   else if (routeName === 'board') {

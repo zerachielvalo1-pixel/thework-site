@@ -65,7 +65,7 @@
 <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Merriweather:wght@400;700;900&family=Merriweather+Sans:wght@400;600;700;800&display=swap">
 <link href="https://fonts.googleapis.com/css2?family=Merriweather:wght@400;700;900&family=Merriweather+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
 <noscript><link href="https://fonts.googleapis.com/css2?family=Merriweather:wght@400;700;900&family=Merriweather+Sans:wght@400;600;700;800&display=swap" rel="stylesheet"></noscript>
-<link rel="stylesheet" href="styles.css?v=53">
+<link rel="stylesheet" href="styles.css?v=34339846fd22">
 <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2"></script>
 <!-- Analytics is independent of auth and app boot, so load it asynchronously. -->
 <script async src="https://cloud.umami.is/script.js" data-website-id="f218a4de-6a40-4d2c-a6cf-e3f70055c36d"></script>
@@ -82,7 +82,7 @@
   <div class="pubbar-inner">
     <div class="pubbar-left">
       <span>The Official Student Publication of Tarlac State University</span>
-      <span class="pubbar-dot">·</span>
+      <span class="pubbar-dot">|</span>
       <span>Est. 1948</span>
     </div>
     <div class="pubbar-right"><span id="pubbarDate">—</span></div>
@@ -120,15 +120,15 @@
 <main id="view-home" class="view active">
   <div class="section-strip">
     <div class="section-strip-row">
-      <div class="section-strip-inner" role="tablist">
-        <button class="section-tab active" data-filter="all" role="tab" aria-selected="true">All Stories</button>
-        <button class="section-tab" data-filter="news" role="tab" aria-selected="false">News</button>
-        <button class="section-tab" data-filter="opinion" role="tab" aria-selected="false">Opinion</button>
-        <button class="section-tab" data-filter="features" role="tab" aria-selected="false">Features</button>
-        <button class="section-tab" data-filter="literary" role="tab" aria-selected="false">Literary</button>
-        <button class="section-tab" data-filter="devcom" role="tab" aria-selected="false">DevCom</button>
-        <button class="section-tab" data-filter="sports" role="tab" aria-selected="false">Sports</button>
-        <button class="section-tab" data-filter="entertainment" role="tab" aria-selected="false">Entertainment</button>
+      <div class="section-strip-inner" role="group" aria-label="Filter stories by section">
+        <button class="section-tab active" data-filter="all" aria-pressed="true">All Stories</button>
+        <button class="section-tab" data-filter="news" aria-pressed="false">News</button>
+        <button class="section-tab" data-filter="opinion" aria-pressed="false">Opinion</button>
+        <button class="section-tab" data-filter="features" aria-pressed="false">Features</button>
+        <button class="section-tab" data-filter="literary" aria-pressed="false">Literary</button>
+        <button class="section-tab" data-filter="devcom" aria-pressed="false">DevCom</button>
+        <button class="section-tab" data-filter="sports" aria-pressed="false">Sports</button>
+        <button class="section-tab" data-filter="entertainment" aria-pressed="false">Entertainment</button>
       </div>
       <div class="home-toolbar">
         <div class="search-wrap">
@@ -136,11 +136,11 @@
           <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
         </div>
         <div class="sort-strip">
-          <div class="sort-strip-inner" role="tablist" aria-label="Sort stories">
+          <div class="sort-strip-inner" role="group" aria-label="Sort stories">
             <span class="sort-label">Sort</span>
-            <button class="sort-tab active" data-sort="recent" role="tab" aria-selected="true">Most Recent</button>
-            <button class="sort-tab" data-sort="viewed" role="tab" aria-selected="false">Most Viewed</button>
-            <button class="sort-tab" data-sort="featured" role="tab" aria-selected="false">Editor's Pick</button>
+            <button class="sort-tab active" data-sort="recent" aria-pressed="true">Most Recent</button>
+            <button class="sort-tab" data-sort="viewed" aria-pressed="false">Most Viewed</button>
+            <button class="sort-tab" data-sort="featured" aria-pressed="false">Editor's Pick</button>
           </div>
         </div>
       </div>
@@ -149,7 +149,7 @@
   <div class="subcat-strip" id="subcatStrip" style="display:none">
     <div class="subcat-strip-inner" id="subcatStripInner" role="group" aria-label="Sub-categories"></div>
   </div>
-  <section class="frontpage"><div class="wrap"><h1 class="sr-only">Latest news and stories from The Work</h1><div class="frontpage-grid" id="frontpageGrid"></div></div></section>
+  <section class="frontpage"><div class="wrap"><h1 class="home-title">Latest news and stories from The Work</h1><div class="frontpage-grid" id="frontpageGrid"></div></div></section>
   <section class="more-stories" id="moreStories" style="display:none">
     <div class="wrap">
       <div class="more-stories-header"><h2>More Stories</h2></div>
@@ -160,7 +160,6 @@
   <section class="section section-alt" id="releasesPreview">
     <div class="wrap">
       <div class="section-head">
-        <span class="eyebrow">Since 1948</span>
         <h2>From the Archives</h2>
         <p class="section-lede">Flip through past releases of The Work as an interactive digital magazine.</p>
       </div>
@@ -174,7 +173,6 @@
     <div class="wrap">
       <div class="cta-band">
         <div style="position:relative;z-index:1">
-          <span class="eyebrow">Join the newsroom</span>
           <h2>We're always looking for writers, artists, and photographers.</h2>
           <p>Whether you write, draw, shoot, design, or broadcast — there's a place for you in The Work.</p>
           <div style="display:flex;flex-wrap:wrap;gap:11px;margin-top:24px">
@@ -191,7 +189,7 @@
   <section class="section">
     <div class="wrap">
       <div class="section-head center">
-        <span class="eyebrow">Since 1948</span>
+        <span class="eyebrow">EST 1948</span>
         <h2>From the Archives</h2>
         <p class="section-lede">Every release of The Work, arranged from the present issue down to our founding year.</p>
       </div>
@@ -225,8 +223,30 @@
   <section class="section">
     <div class="wrap">
       <div class="section-head about-intro">
-        <span class="eyebrow">Since 1948</span>
-        <h2 class="about-figure"><span class="about-figure-num">78</span><span class="about-figure-years">years</span><span class="about-figure-label">of <em>progressive</em> student journalism</span></h2>
+        <div class="about-intro-layout">
+          <div class="about-intro-copy">
+            <span class="eyebrow">EST 1948</span>
+            <h2 class="about-figure"><span class="about-figure-num">78</span><span class="about-figure-years">years</span><span class="about-figure-label">of <em>progressive</em> student journalism.</span></h2>
+          </div>
+          <section class="about-release-carousel" id="aboutReleaseCarousel" aria-labelledby="aboutReleaseTitle" hidden>
+            <div class="about-release-head">
+              <div>
+                <span class="eyebrow">From the archive</span>
+                <h3 id="aboutReleaseTitle">The issues that carried us forward</h3>
+                <span class="about-release-hint">Drag or swipe to browse · click any cover to open</span>
+              </div>
+              <div class="about-release-actions">
+                <button class="about-release-arrow" id="aboutReleasePrev" type="button" aria-label="Previous release">‹</button>
+                <button class="about-release-arrow" id="aboutReleaseNext" type="button" aria-label="Next release">›</button>
+              </div>
+            </div>
+            <div class="about-release-status" id="aboutReleaseStatus" role="status" aria-live="polite"></div>
+            <div class="about-release-viewport" id="aboutReleaseViewport" tabindex="0" aria-label="Browse releases">
+              <div class="about-release-track" id="aboutReleaseTrack" role="listbox" aria-label="The Work releases"></div>
+            </div>
+            <div class="about-release-caption" id="aboutReleaseCaption"></div>
+          </section>
+        </div>
       </div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:clamp(30px,5vw,60px);align-items:start">
         <div class="manifesto">
@@ -1007,11 +1027,11 @@
           </a>
         </div>
       </div>
-      <div><h4>Sections</h4><ul><li><a href="#/">All Stories</a></li><li><a href="#/releases">Archives</a></li><li><a href="#/videos">Video Library</a></li></ul></div>
-      <div><h4>The publication</h4><ul><li><a href="#/about">About</a></li><li><a href="#/board">Editorial board</a></li><li><a href="#/memoriam">Look Back</a></li><li><a href="mailto:tsu.tw78@gmail.com">Contact</a></li></ul></div>
-      <div><h4>Connect</h4><ul><li><a href="mailto:tsu.tw78@gmail.com">tsu.tw78@gmail.com</a></li><li>Tarlac State University</li><li>Tarlac City, Philippines</li></ul></div>
+      <div class="foot-group"><h4>Sections</h4><ul><li><a href="#/">All Stories</a></li><li><a href="#/releases">Archives</a></li><li><a href="#/videos">Video Library</a></li></ul></div>
+      <div class="foot-group"><h4>The publication</h4><ul><li><a href="#/about">About</a></li><li><a href="#/board">Editorial board</a></li><li><a href="#/memoriam">Look Back</a></li><li><a href="mailto:tsu.tw78@gmail.com">Contact</a></li></ul></div>
+      <div class="foot-group"><h4>Connect</h4><ul><li><a href="mailto:tsu.tw78@gmail.com">tsu.tw78@gmail.com</a></li><li>Tarlac State University</li><li>Tarlac City, Philippines</li></ul></div>
     </div>
-    <div class="foot-bottom"><span>© <span id="year"></span> The Work · Tarlac State University.</span><span>Founded 1948 · 78th Generation</span></div>
+    <div class="foot-bottom"><span>© <span id="year"></span> The Work | Tarlac State University.</span><span>Founded 1948 | 78th Generation</span></div>
   </div>
 </footer>
 
@@ -1246,7 +1266,7 @@
 </div>
 <div id="adminLiveStatus" class="sr-only" role="status" aria-live="polite"></div>
 
-<script src="app.js?v=84" defer></script>
+<script src="app.js?v=163eaccedb6d" defer></script>
 
 </body>
 </html>
