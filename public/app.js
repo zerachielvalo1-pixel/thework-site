@@ -3422,6 +3422,36 @@ async function renderReleasesPreview() {
   wireReleaseCards(grid);
 }
 
+let aboutPhotoRequest;
+
+function ensureAboutPhotos() {
+  const reel = $('#aboutPhotoReel');
+  if (!reel.hidden || aboutPhotoRequest) return;
+  aboutPhotoRequest = Data.listMemoriam().then(items => {
+    const urls = [...new Set(items.map(item => item?.photo_url).filter(Boolean))].slice(0, 8);
+    if (!urls.length) return;
+    const photos = urls.map(url => imgTag(url, [400, 800], '(max-width: 640px) 88vw, 50vw',
+      ' alt="" decoding="async"')).join('');
+    const rolling = urls.length > 1;
+    reel.innerHTML = '<div class="about-banner-track"><div class="about-banner-frames">' + photos
+      + '</div>' + (rolling ? '<div class="about-banner-frames">' + photos + '</div>' : '') + '</div>';
+    reel.classList.toggle('is-rolling', rolling);
+    reel.hidden = false;
+
+    if (!rolling) return;
+    const pause = $('#aboutPhotoPause');
+    pause.hidden = false;
+    pause.addEventListener('click', () => {
+      const paused = reel.classList.toggle('is-paused');
+      pause.setAttribute('aria-pressed', String(paused));
+    });
+  }).catch(() => {
+    // The headline and archive link still work if the photo feed is unavailable.
+  }).finally(() => {
+    aboutPhotoRequest = null;
+  });
+}
+
 function releaseCardHtml(issue) {
   const cover = issue.cover_url || '';
   const coverHtml = cover
@@ -7240,6 +7270,7 @@ async function route() {
     ensureReleasesPreview();
   }
   else if (routeName === 'releases') await renderReleasesPage();
+  else if (routeName === 'about') ensureAboutPhotos();
   else if (routeName === 'videos') await renderVideosPage();
   else if (routeName === 'memoriam') await renderMemoriamPage();
   else if (routeName === 'board') {

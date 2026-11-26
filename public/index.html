@@ -65,7 +65,7 @@
 <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Merriweather:wght@400;700;900&family=Merriweather+Sans:wght@400;600;700;800&display=swap">
 <link href="https://fonts.googleapis.com/css2?family=Merriweather:wght@400;700;900&family=Merriweather+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
 <noscript><link href="https://fonts.googleapis.com/css2?family=Merriweather:wght@400;700;900&family=Merriweather+Sans:wght@400;600;700;800&display=swap" rel="stylesheet"></noscript>
-<link rel="stylesheet" href="styles.css?v=53">
+<link rel="stylesheet" href="styles.css?v=20261126">
 <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2"></script>
 <!-- Analytics is independent of auth and app boot, so load it asynchronously. -->
 <script async src="https://cloud.umami.is/script.js" data-website-id="f218a4de-6a40-4d2c-a6cf-e3f70055c36d"></script>
@@ -222,13 +222,20 @@
 </main>
 
 <main id="view-about" class="view">
+  <section class="about-banner" aria-labelledby="aboutTitle">
+    <div class="about-banner-reel" id="aboutPhotoReel" aria-hidden="true" hidden></div>
+    <div class="about-banner-inner">
+      <h1 id="aboutTitle"><span>78 years</span> <span>of progressive</span> student journalism.</h1>
+      <a class="about-banner-link" href="#/memoriam">Explore Look Back <span aria-hidden="true">→</span></a>
+    </div>
+    <button class="about-banner-pause" id="aboutPhotoPause" type="button" aria-label="Pause photo strip" aria-pressed="false" hidden>
+      <svg class="about-pause-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M8 5h3v14H8zm5 0h3v14h-3z"/></svg>
+      <svg class="about-play-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="m9 5 11 7-11 7z"/></svg>
+    </button>
+  </section>
   <section class="section">
     <div class="wrap">
-      <div class="section-head about-intro">
-        <span class="eyebrow">Since 1948</span>
-        <h2 class="about-figure"><span class="about-figure-num">78</span><span class="about-figure-years">years</span><span class="about-figure-label">of <em>progressive</em> student journalism</span></h2>
-      </div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:clamp(30px,5vw,60px);align-items:start">
+      <div class="about-details">
         <div class="manifesto">
           <p class="manifesto-lede">The Work is the official student publication of Tarlac State University, proudly holding its torch high since 1948. Through the years, The Work has diligently pursued community stories — not only within our campuses, but across the entire province. We remain committed to championing students' voices and upholding the truth in an age when red-tagging, disinformation, and a culture of impunity threaten critical reporting.</p>
 
@@ -1246,7 +1253,7 @@
 </div>
 <div id="adminLiveStatus" class="sr-only" role="status" aria-live="polite"></div>
 
-<script src="app.js?v=84" defer></script>
+<script src="app.js?v=20261126" defer></script>
 
 </body>
 </html>
