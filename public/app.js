@@ -3767,12 +3767,12 @@ function ensureAboutPhotos() {
       if (!item?.photo_url || seen.has(item.photo_url)) return false;
       seen.add(item.photo_url);
       return true;
-    }).slice(0, 12).reverse();
+    }).slice(0, 12);
     if (!boards.length) return;
     const photos = boards.map((board, index) => {
       const years = (board.term_label || '').match(/\b(\d{4})\s*[-–—]\s*(\d{4})\b/);
       const period = years ? years[1] + '–' + years[2] : board.term_label || '';
-      const image = imgTag(board.photo_url, [400, 800], '(max-width: 660px) 68vw, 37vw',
+      const image = imgTag(board.photo_url, [480, 960, 1440], '(max-width: 700px) 88vw, 60vw',
         ' alt="" decoding="async"' + (index > 2 ? ' loading="lazy"' : ''));
       return '<figure>' + image + '<figcaption><strong>' + esc(board.school_year || '')
         + '</strong><span>' + esc(period) + '</span></figcaption></figure>';
@@ -3790,12 +3790,12 @@ function ensureAboutPhotos() {
       const bounds = scene.getBoundingClientRect();
       const x = (event.clientX - bounds.left) / bounds.width - 0.5;
       const y = (event.clientY - bounds.top) / bounds.height - 0.5;
-      scene.style.setProperty('--about-tilt-y', (x * 5).toFixed(2) + 'deg');
-      scene.style.setProperty('--about-tilt-x', (-y * 6).toFixed(2) + 'deg');
+      scene.style.setProperty('--about-pan-x', (x * 8).toFixed(1) + 'px');
+      scene.style.setProperty('--about-pan-y', (y * 6).toFixed(1) + 'px');
     }, { passive: true });
     scene.addEventListener('pointerleave', () => {
-      scene.style.removeProperty('--about-tilt-y');
-      scene.style.removeProperty('--about-tilt-x');
+      scene.style.removeProperty('--about-pan-x');
+      scene.style.removeProperty('--about-pan-y');
     });
 
     if (!rolling) return;
