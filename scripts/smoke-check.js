@@ -74,7 +74,10 @@ const checks = [
         return stray.length === 0;
       })()]
     ,['Worker can still find the shell markup it replaces', /<main id="view-home" class="view active">/.test(index)]
-    ,['versioned assets carry a cache-buster', /(?:app\.js|styles\.css)\?v=\d+/.test(index)]
+    ,['versioned assets carry their content hashes', [['app.js', app], ['styles.css', styles]].every(([file, content]) => {
+      const version = crypto.createHash('sha256').update(content.replace(/\r\n/g, '\n')).digest('hex').slice(0, 12);
+      return index.includes(`"${file}?v=${version}"`);
+    })]
   ];
 
 const failed = checks.filter(([, ok]) => !ok);

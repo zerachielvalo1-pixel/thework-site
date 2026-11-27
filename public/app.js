@@ -2595,10 +2595,25 @@ $('#logoutBtn').addEventListener('click', twDoSignOut);
 $('#signOutBtn').addEventListener('click', twDoSignOut);
 $('#userChip').addEventListener('click', () => location.hash = '#/admin');
 
+const paxPromo = $('#paxPromo');
+const paxDismissalKey = 'tw.paxSilicaPromo.closed';
+let paxPromoClosed = false;
+try { paxPromoClosed = sessionStorage.getItem(paxDismissalKey) === '1'; } catch {}
+function closePaxPromo() {
+  paxPromoClosed = true;
+  paxPromo.hidden = true;
+  try { sessionStorage.setItem(paxDismissalKey, '1'); } catch {}
+}
+paxPromo?.querySelector('.pax-close').addEventListener('click', closePaxPromo);
+paxPromo?.querySelector('.pax-link').addEventListener('click', closePaxPromo);
+
 function setView(v) {
   $$('.view').forEach(el => el.classList.remove('active'));
   const el = $('#view-' + v);
   if (el) el.classList.add('active');
+  if (paxPromo) {
+    paxPromo.hidden = paxPromoClosed || !['home','about','board','releases','videos','memoriam','saved'].includes(v);
+  }
   const skipLink = $('.skip-link');
   if (skipLink) skipLink.href = '#view-' + v;
   $$('.nav-sections a').forEach(a => a.classList.toggle('active', a.dataset.route === v));
